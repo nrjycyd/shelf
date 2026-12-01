@@ -54,7 +54,7 @@
 
 完整命令见 README。默认 Compose 从源码构建 `shelf:0.2.1`，远程镜像以 GHCR 工作流发布结果为准。单个 Go 进程提供 React 静态资源与 API；无需 Node 运行时或独立 Nginx 容器。
 
-SQLite 使用 WAL，整个 `/data` 必须持久化到本地磁盘。容器默认用户 0:0；Compose 在 cap_drop ALL 后仅添加 DAC_OVERRIDE，兼容旧 UID 10001 数据，不递归 chown。Unraid 需更新镜像并在 --cap-drop ALL 后添加 --cap-add DAC_OVERRIDE。
+SQLite 使用 WAL，整个 `/data` 必须持久化到本地磁盘。容器默认用户 0:0；Compose 在 cap_drop ALL 后添加 CHOWN、DAC_OVERRIDE；docker/entrypoint.sh 在 serve 启动前修复目录和 SQLite 文件属主及 owner 权限并测试写入，不递归 chown。Unraid 模板位于 deploy/unraid/my-shelf.xml，已有容器须同步能力参数。
 
 备份用 `VACUUM INTO` 生成一致性快照；恢复需停服务并保留当前数据目录，清理旧 WAL/SHM，修正文件权限。备份包含会话，恢复后通过管理员重置命令撤销恢复出的会话。
 

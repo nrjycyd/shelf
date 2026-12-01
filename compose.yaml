@@ -21,6 +21,7 @@ services:
     cap_drop:
       - ALL
     cap_add:
+      - CHOWN
       - DAC_OVERRIDE
     stop_grace_period: 15s
     logging:
