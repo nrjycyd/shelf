@@ -1,0 +1,28 @@
+services:
+  shelf:
+    image: shelf:0.2.0
+    build:
+      context: .
+    restart: unless-stopped
+    ports:
+      - "${SHELF_BIND_ADDRESS:-127.0.0.1}:${SHELF_PORT:-8080}:8080"
+    environment:
+      SHELF_PUBLIC_URL: ${SHELF_PUBLIC_URL:-http://localhost:8080}
+      SHELF_COOKIE_SECURE: ${SHELF_COOKIE_SECURE:-false}
+    volumes:
+      - shelf-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    stop_grace_period: 15s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+volumes:
+  shelf-data:

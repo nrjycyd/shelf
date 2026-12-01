@@ -1,0 +1,321 @@
+package app
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"net/url"
+	"regexp"
+	"strings"
+	"unicode/utf8"
+)
+
+var colorPattern = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+var icons = map[string]bool{"": true, "Compass": true, "Sparkles": true, "Code2": true, "Palette": true, "BookOpen": true, "Globe": true, "Box": true, "Play": true, "Layers": true, "Zap": true, "Github": true, "Figma": true, "Aperture": true, "Bookmark": true, "FileText": true}
+
+func textOK(s string, min, max int) bool { n := utf8.RuneCountInString(s); return n >= min && n <= max }
+func dbError(e error) error {
+	if e == nil {
+		return nil
+	}
+	if strings.Contains(e.Error(), "UNIQUE constraint") {
+		return conflict("名称或网址已存在，请检查已有记录")
+	}
+	if strings.Contains(e.Error(), "FOREIGN KEY constraint") {
+		return conflict("记录仍有关联内容，请先迁移后再删除")
+	}
+	return e
+}
+func changed(result sql.Result, e error) error {
+	if e != nil {
+		return dbError(e)
+	}
+	n, e := result.RowsAffected()
+	if e != nil {
+		return e
+	}
+	if n == 0 {
+		return conflict("记录已被修改或删除，请刷新后重试")
+	}
+	return nil
+}
+func categoryExists(tx *sql.Tx, id string) error {
+	var n int
+	if e := tx.QueryRow("SELECT COUNT(*) FROM categories WHERE id=?", id).Scan(&n); e != nil {
+		return e
+	}
+	if n == 0 {
+		return bad("请选择有效分类", "categoryId")
+	}
+	return nil
+}
+func (s *Store) SaveSite(ctx context.Context, v Site, create bool) (Site, error) {
+	tx, e := s.DB.BeginTx(ctx, nil)
+	if e != nil {
+		return v, e
+	}
+	defer tx.Rollback()
+	out, e := saveSite(tx, v, create)
+	if e != nil {
+		return out, e
+	}
+	return out, tx.Commit()
+}
+func saveSite(tx *sql.Tx, v Site, create bool) (Site, error) {
+	v.Name = strings.TrimSpace(v.Name)
+	v.Description = strings.TrimSpace(v.Description)
+	v.URL = strings.TrimSpace(v.URL)
+	if !textOK(v.Name, 1, 60) {
+		return v, bad("网站名称需为 1–60 个字符", "name")
+	}
+	if !textOK(v.Description, 1, 200) {
+		return v, bad("简介需为 1–200 个字符", "description")
+	}
+	u, e := url.Parse(v.URL)
+	if e != nil || u.Hostname() == "" || u.User != nil || (u.Scheme != "https" && u.Scheme != "http") || len(v.URL) > 2048 {
+		return v, bad("请输入有效的 http:// 或 https:// 网址", "url")
+	}
+	u.Host = strings.ToLower(u.Host)
+	if u.Path == "" {
+		u.Path = "/"
+	}
+	v.URL = u.String()
+	if !colorPattern.MatchString(v.Color) {
+		return v, bad("请选择有效颜色", "color")
+	}
+	if !icons[v.Icon] {
+		return v, bad("请选择内置图标", "icon")
+	}
+	if !textOK(v.Symbol, 0, 2) {
+		return v, bad("文字图标最多两个字符", "symbol")
+	}
+	if !textOK(v.Tag, 0, 12) {
+		return v, bad("标签最多 12 个字符", "tag")
+	}
+	if v.Status != "draft" && v.Status != "published" {
+		return v, bad("发布状态无效", "status")
+	}
+	if e = categoryExists(tx, v.CategoryID); e != nil {
+		return v, e
+	}
+	if create {
+		v.ID = randomToken(16)
+		v.Version = 1
+		if e = tx.QueryRow("SELECT COALESCE(MAX(sort_order),-1)+1 FROM sites WHERE category_id=?", v.CategoryID).Scan(&v.SortOrder); e != nil {
+			return v, e
+		}
+		_, e = tx.Exec("INSERT INTO sites(id,name,description,url,category_id,color,symbol,icon,tag,sort_order,status) VALUES(?,?,?,?,?,?,?,?,?,?,?)", v.ID, v.Name, v.Description, v.URL, v.CategoryID, v.Color, v.Symbol, v.Icon, v.Tag, v.SortOrder, v.Status)
+	} else {
+		var result sql.Result
+		result, e = tx.Exec("UPDATE sites SET name=?,description=?,url=?,category_id=?,color=?,symbol=?,icon=?,tag=?,status=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND version=?", v.Name, v.Description, v.URL, v.CategoryID, v.Color, v.Symbol, v.Icon, v.Tag, v.Status, v.ID, v.Version)
+		e = changed(result, e)
+		v.Version++
+	}
+	if e != nil {
+		return v, dbError(e)
+	}
+	return v, nil
+}
+func (s *Store) SaveCategory(ctx context.Context, c Category, create bool) (Category, error) {
+	c.Name = strings.TrimSpace(c.Name)
+	if !textOK(c.Name, 1, 30) || c.Name == "全部" || c.Name == "全部网站" || c.Name == "我的收藏" || c.Name == "其他" {
+		return c, bad("名称需为 1–30 个字符，且不能使用系统保留名称", "name")
+	}
+	if !icons[c.Icon] {
+		return c, bad("请选择内置图标", "icon")
+	}
+	tx, e := s.DB.BeginTx(ctx, nil)
+	if e != nil {
+		return c, e
+	}
+	defer tx.Rollback()
+	if c.ParentID != "" {
+		if c.ParentID == c.ID {
+			return c, bad("分类不能作为自己的父分类", "parentId")
+		}
+		var p sql.NullString
+		e = tx.QueryRow("SELECT parent_id FROM categories WHERE id=?", c.ParentID).Scan(&p)
+		if errors.Is(e, sql.ErrNoRows) {
+			return c, bad("父分类不存在", "parentId")
+		}
+		if e != nil {
+			return c, e
+		}
+		if p.Valid {
+			return c, bad("最多支持两级分类", "parentId")
+		}
+		var children int
+		if e = tx.QueryRow("SELECT COUNT(*) FROM categories WHERE parent_id=?", c.ID).Scan(&children); e != nil {
+			return c, e
+		}
+		if children > 0 {
+			return c, bad("请先迁移子分类，再修改层级", "parentId")
+		}
+	}
+	if create {
+		c.ID = randomToken(16)
+		c.Version = 1
+		if e = tx.QueryRow("SELECT COALESCE(MAX(sort_order),-1)+1 FROM categories WHERE COALESCE(parent_id,'')=?", c.ParentID).Scan(&c.SortOrder); e != nil {
+			return c, e
+		}
+		_, e = tx.Exec("INSERT INTO categories(id,parent_id,name,icon,sort_order,enabled) VALUES(?,NULLIF(?,''),?,?,?,?)", c.ID, c.ParentID, c.Name, c.Icon, c.SortOrder, c.Enabled)
+	} else {
+		var result sql.Result
+		result, e = tx.Exec("UPDATE categories SET parent_id=NULLIF(?,''),name=?,icon=?,enabled=?,version=version+1 WHERE id=? AND version=?", c.ParentID, c.Name, c.Icon, c.Enabled, c.ID, c.Version)
+		e = changed(result, e)
+		c.Version++
+	}
+	if e != nil {
+		return c, dbError(e)
+	}
+	return c, tx.Commit()
+}
+
+type Ref struct {
+	ID      string `json:"id"`
+	Version int    `json:"version"`
+}
+type Batch struct {
+	Items      []Ref  `json:"items"`
+	Action     string `json:"action"`
+	CategoryID string `json:"categoryId"`
+	ParentID   string `json:"parentId"`
+}
+
+func (s *Store) BatchSites(ctx context.Context, b Batch) error {
+	if len(b.Items) < 1 || len(b.Items) > 500 {
+		return bad("请选择 1–500 条记录", "items")
+	}
+	if b.Action != "delete" && b.Action != "published" && b.Action != "draft" && b.Action != "move" && b.Action != "reorder" {
+		return bad("操作无效", "action")
+	}
+	tx, e := s.DB.BeginTx(ctx, nil)
+	if e != nil {
+		return e
+	}
+	defer tx.Rollback()
+	if b.Action == "move" || b.Action == "reorder" {
+		if e = categoryExists(tx, b.CategoryID); e != nil {
+			return e
+		}
+	}
+	if b.Action == "reorder" {
+		var n int
+		if e = tx.QueryRow("SELECT COUNT(*) FROM sites WHERE category_id=?", b.CategoryID).Scan(&n); e != nil {
+			return e
+		}
+		if n != len(b.Items) {
+			return conflict("分类内容已变化，请刷新后重新排序")
+		}
+	}
+	seen := map[string]bool{}
+	for i, v := range b.Items {
+		if seen[v.ID] {
+			return bad("重复记录", "items")
+		}
+		seen[v.ID] = true
+		var result sql.Result
+		switch b.Action {
+		case "delete":
+			result, e = tx.Exec("DELETE FROM sites WHERE id=? AND version=?", v.ID, v.Version)
+		case "move":
+			result, e = tx.Exec("UPDATE sites SET category_id=?,sort_order=(SELECT COALESCE(MAX(sort_order),-1)+1 FROM sites WHERE category_id=?),version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND version=?", b.CategoryID, b.CategoryID, v.ID, v.Version)
+		case "reorder":
+			result, e = tx.Exec("UPDATE sites SET sort_order=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND version=? AND category_id=?", i, v.ID, v.Version, b.CategoryID)
+		default:
+			result, e = tx.Exec("UPDATE sites SET status=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND version=?", b.Action, v.ID, v.Version)
+		}
+		if e = changed(result, e); e != nil {
+			return e
+		}
+	}
+	return tx.Commit()
+}
+func (s *Store) DeleteCategory(ctx context.Context, id string, version int) error {
+	return changed(s.DB.ExecContext(ctx, "DELETE FROM categories WHERE id=? AND version=?", id, version))
+}
+
+type CategoryOrder struct {
+	Groups []Batch `json:"groups"`
+}
+
+func (s *Store) ReorderCategories(ctx context.Context, order CategoryOrder) error {
+	tx, e := s.DB.BeginTx(ctx, nil)
+	if e != nil {
+		return e
+	}
+	defer tx.Rollback()
+	var total int
+	if e = tx.QueryRow("SELECT COUNT(*) FROM categories").Scan(&total); e != nil {
+		return e
+	}
+	seen := map[string]bool{}
+	parents := map[string]bool{}
+	for _, b := range order.Groups {
+		if parents[b.ParentID] {
+			return bad("重复的分类分组", "groups")
+		}
+		parents[b.ParentID] = true
+		var n int
+		if e = tx.QueryRow("SELECT COUNT(*) FROM categories WHERE COALESCE(parent_id,'')=?", b.ParentID).Scan(&n); e != nil {
+			return e
+		}
+		if n != len(b.Items) || n == 0 {
+			return conflict("分类已变化，请刷新后重新排序")
+		}
+		for i, v := range b.Items {
+			if seen[v.ID] {
+				return bad("重复分类", "items")
+			}
+			seen[v.ID] = true
+			if e = changed(tx.Exec("UPDATE categories SET sort_order=?,version=version+1 WHERE id=? AND version=? AND COALESCE(parent_id,'')=?", i, v.ID, v.Version, b.ParentID)); e != nil {
+				return e
+			}
+		}
+	}
+	if len(seen) != total || total == 0 {
+		return conflict("分类已变化，请刷新后重新排序")
+	}
+	return tx.Commit()
+}
+func (s *Store) SaveSettings(ctx context.Context, v Settings) error {
+	v.Name = strings.TrimSpace(v.Name)
+	v.Description = strings.TrimSpace(v.Description)
+	v.Footer = strings.TrimSpace(v.Footer)
+	if !textOK(v.Name, 1, 30) {
+		return bad("站点名称需为 1–30 个字符", "name")
+	}
+	if !textOK(v.Description, 0, 100) {
+		return bad("说明最多 100 个字符", "description")
+	}
+	if !textOK(v.Footer, 0, 100) {
+		return bad("页脚最多 100 个字符", "footer")
+	}
+	return changed(s.DB.ExecContext(ctx, "UPDATE settings SET name=?,description=?,footer=?,version=version+1 WHERE id=1 AND version=?", v.Name, v.Description, v.Footer, v.Version))
+}
+
+var legacyID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+func (s *Store) ImportSites(ctx context.Context, sites []Site) error {
+	if len(sites) < 1 || len(sites) > 200 {
+		return bad("每次可导入 1–200 个网站", "sites")
+	}
+	tx, e := s.DB.BeginTx(ctx, nil)
+	if e != nil {
+		return e
+	}
+	defer tx.Rollback()
+	for _, v := range sites {
+		oldID := v.ID
+		out, e := saveSite(tx, v, true)
+		if e != nil {
+			return e
+		}
+		if legacyID.MatchString(oldID) {
+			if _, e = tx.Exec("UPDATE sites SET id=? WHERE id=?", oldID, out.ID); e != nil {
+				return dbError(e)
+			}
+		}
+	}
+	return tx.Commit()
+}

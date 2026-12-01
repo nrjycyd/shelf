@@ -2,25 +2,158 @@
 
 收好网站，随手可达。
 
-React + Vite + TypeScript + Tailwind CSS，包含采用 shadcn/ui 组件模式的 Button、Radix Dialog，以及自定义工作台布局。
+React + Vite + TypeScript 前台与管理端，Go + SQLite 后端。一个 Docker 容器提供页面和 API，网站、分类、管理员与站点设置保存在持久化目录中。
+
+## 已实现
+
+- 前台：两级分类、站内过滤与外部搜索、收藏、卡片/列表视图、深浅主题、列数设置。
+- 管理端 `/admin`：登录、网站编辑抽屉、卡片预览、草稿/发布、搜索筛选与分页、批量发布/移动/删除、分类管理与排序、站点设置、备份下载。
+- 旧数据：原有示例网站 ID 保留；管理员可手动导入当前浏览器的旧网站数据，导入为草稿且保留原数据。
+- 后端：数据库迁移、首次初始化、权限校验、服务端会话、CSRF 防护、登录限流、修改版本检查、原子批量操作、健康检查与优雅退出。
+
+访客收藏、主题与列数仍保存在各自浏览器中，不提供普通用户注册和跨设备收藏同步。管理端自定义实现，沿用 Shelf 视觉，不依赖整套 Shadcn Admin。
+
+## Docker 安装
+
+需要 Docker Engine / Docker Desktop（Linux containers）及 Docker Compose v2。当前提供从源码构建的安装方式，尚未发布公共镜像。
+
+在项目根目录执行：
+
+```sh
+cp .env.example .env
+docker compose up -d --build
+docker compose exec shelf shelf admin --username admin
+```
+
+最后一条命令交互输入管理员密码（12–72 字节，不回显）。没有内置管理员或默认密码。也可通过受保护的标准输入使用 `--password-stdin`，不要把密码写入命令参数、镜像或 Compose 文件。
+
+默认前台：<http://localhost:8080/>，管理端：<http://localhost:8080/admin>。请使用与 `.env` 中 `SHELF_PUBLIC_URL` 完全一致的地址访问。
+
+PowerShell 复制配置使用 `Copy-Item .env.example .env`，其余 Docker 命令相同。
+
+### 局域网与反向代理
+
+默认端口只绑定 `127.0.0.1`。局域网访问示例：
+
+```dotenv
+SHELF_BIND_ADDRESS=0.0.0.0
+SHELF_PORT=8080
+SHELF_PUBLIC_URL=http://192.168.1.10:8080
+```
+
+将地址换成服务器实际地址，运行 `docker compose up -d` 应用配置。外网部署建议由现有 Nginx、Caddy 或 NAS 反向代理提供 HTTPS：
+
+```dotenv
+SHELF_PUBLIC_URL=https://shelf.example.com
+```
+
+`SHELF_PUBLIC_URL` 只填浏览器访问的源（协议、主机及可选端口），不含路径。HTTPS 地址会自动启用 Secure 会话 Cookie。代理保留 Host，转发到应用的 8080 端口；应用不盲目信任 `X-Forwarded-*`。登录限流按直接连接 IP 计算，反向代理部署时同一代理的访问共享额度（10 次 / 15 分钟），可在代理层补充按客户端 IP 的限制。
+
+### 数据与文件权限
+
+Compose 使用命名卷 `shelf-data` 挂载 `/data`，实际卷名通常含 Compose 项目前缀。数据库为 `/data/shelf.db`，WAL 辅助文件也在同一目录。数据卷应使用主机本地磁盘；不要将多个应用实例指向同一个 SQLite 数据库，也不要放在 SMB/NFS 网络共享中。
+
+运行用户是 UID/GID `10001:10001`，默认命名卷首次创建时继承镜像中的目录权限。若自行改成宿主机目录挂载，需要先让 UID 10001 对该目录有读写权限。容器根文件系统只读，`/data` 可写。
+
+`docker compose down` 保留命名卷；`docker compose down -v` 会删除数据卷，日常升级不要使用 `-v`。
+
+## 备份与恢复
+
+后台“系统维护”可直接下载一致性数据库备份。命令行也支持在线备份：
+
+```sh
+docker compose exec shelf shelf backup --output /data/backup-before-upgrade.db
+docker compose cp shelf:/data/backup-before-upgrade.db ./backup-before-upgrade.db
+```
+
+目标文件必须不存在；每次使用新的备份文件名。备份通过 SQLite `VACUUM INTO` 生成一致性快照；不要在服务运行时只复制 `shelf.db`。备份含管理员密码哈希和会话，妥善保存。
+
+恢复步骤（会替换当前数据，先保留当前数据副本）：
+
+```sh
+# 1. 停止服务，再复制完整的数据目录作回退副本。
+docker compose stop shelf
+docker compose cp shelf:/data ./shelf-before-restore
+# 2. 把需要恢复的 Shelf 数据库备份放入卷。
+docker compose cp ./backup-before-upgrade.db shelf:/data/restore.db
+# 3. 使用维护容器替换数据库，清理旧 WAL 并恢复权限。
+docker compose run --rm --no-deps --user 0 --entrypoint sh shelf -c 'set -eu; test -f /data/restore.db; cp /data/restore.db /data/shelf.db; rm -f /data/shelf.db-wal /data/shelf.db-shm; chown 10001:10001 /data/shelf.db; chmod 600 /data/shelf.db'
+# 4. 重置管理员密码并撤销恢复出来的会话，再启动服务。
+docker compose run --rm --no-deps shelf admin --username admin --reset
+docker compose up -d
+```
+
+上述维护容器只在恢复时以 root 修正数据文件权限，正常服务始终以 UID 10001 运行。重置时使用实际管理员账号。如果有多个管理员，需要分别重置以撤销其恢复出的会话。确认恢复正常后，自行移走卷中的 `restore.db` 和过期备份。
+
+忘记密码时也可运行：
+
+```sh
+docker compose exec shelf shelf admin --username admin --reset
+```
+
+## 升级
+
+1. 备份数据库，并保留当前应用版本或旧镜像。
+2. 更新源码至目标版本。
+3. 运行 `docker compose up -d --build`。
+4. 检查 `docker compose ps`、`docker compose logs --tail=100 shelf` 和 `/api/healthz`。
+
+启动时自动执行版本化 SQL 迁移，失败则停止启动；示例数据仅首次初始化导入，不覆盖管理内容。旧程序遇到不认识的迁移版本会拒绝启动。回退旧程序时，可能需要同时恢复升级前数据库，不能只更换旧镜像。
+
+当前版本 `0.2.0`。Dockerfile 支持 BuildKit 目标架构，发布镜像前分别验证 amd64 和 arm64：
+
+```sh
+docker buildx build --platform linux/amd64,linux/arm64 -t YOUR_REGISTRY/shelf:0.2.0 --push .
+```
+
+上面是发布命令示例，不是已经发布的镜像地址。
 
 ## 本地开发
 
-```powershell
-npm install
-npm run dev
-```
+需要 Node.js、npm 和 Go 1.26 或以上。前后端依赖版本分别由 `package-lock.json`、`backend/go.mod` 和 `backend/go.sum` 锁定。
 
-默认地址：http://127.0.0.1:5173/
+先在项目根目录构建前端：
 
-## 构建
-
-```powershell
+```sh
+npm ci
 npm run build
 ```
 
-构建产物位于 dist/。当前为独立前端，未连接 Go API；新增网站、收藏、主题、列数保存在浏览器 localStorage 中。示例图标为本地 Lucide 图标及文字标识，不请求第三方图标服务。
+启动后端：
 
-## 开发接手清单
+```sh
+cd backend
+go run ./cmd/shelf admin --username admin
+go run ./cmd/shelf serve
+```
 
-组件、外部工具、资源与当前限制见 [AGENT_HANDOFF.md](AGENT_HANDOFF.md)。
+新终端在项目根目录启动前端：
+
+```sh
+npm run dev
+```
+
+开发地址 <http://127.0.0.1:5173/>，Vite 将 `/api` 代理到 `127.0.0.1:8080`。后端默认读取 `../dist`，也可直接访问 <http://127.0.0.1:8080/> 查看构建结果。本地开发无需设置 `SHELF_PUBLIC_URL`；如果设置，请匹配实际开发源。
+
+| 环境变量              | 默认值    | 用途                                                |
+| --------------------- | --------- | --------------------------------------------------- |
+| `SHELF_ADDR`          | `:8080`   | Go 服务监听地址，Docker 内保持默认                  |
+| `SHELF_DATA_DIR`      | `./data`  | 数据目录，相对后端工作目录；Docker 为 `/data`       |
+| `SHELF_WEB_DIR`       | `../dist` | 前端构建目录；Docker 为 `/app/web`                  |
+| `SHELF_PUBLIC_URL`    | 空        | 允许的写请求来源；空时与请求 Host 比较              |
+| `SHELF_COOKIE_SECURE` | `false`   | 强制使用 Secure 会话 Cookie；HTTPS 外部地址自动开启 |
+
+登录有效期为 12 小时，退出或重置密码会在服务端撤销相应会话。
+
+## 验证
+
+```sh
+npm run build
+cd backend
+go test ./...
+go vet ./...
+```
+
+后端测试覆盖数据初始化与重启、备份恢复、公开目录过滤、校验、并发修改冲突、批量事务、排序、登录、会话过期、退出、CSRF、来源检查与登录限流。浏览器交互和 Docker 容器运行仍需分别验收，构建通过不等于容器部署通过。
+
+代码与接手说明见 [AGENT_HANDOFF.md](AGENT_HANDOFF.md)。
