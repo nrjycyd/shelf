@@ -15,7 +15,7 @@ React + Vite + TypeScript 前台与管理端，Go + SQLite 后端。一个 Docke
 
 ## Docker 安装
 
-需要 Docker Engine / Docker Desktop（Linux containers）及 Docker Compose v2。当前提供从源码构建的安装方式，尚未发布公共镜像。
+需要 Docker Engine / Docker Desktop（Linux containers）及 Docker Compose v2。默认从源码构建；使用预构建镜像见下方“GitHub Actions Docker 构建”。
 
 在项目根目录执行：
 
@@ -167,3 +167,44 @@ go vet ./...
 外部图片和 Iconify 由浏览器加载，不经过服务器抓取。Iconify 使用 `api.iconify.design`；favicon 直接尝试目标网站的 `/favicon.ico`。外部服务不可达、图片损坏或 HTTPS 页面遇到不兼容的 HTTP 图片时回退到备用文字标识。远程图片内容不会被数据库备份。
 
 交互参考 [WebStack 图标字段](https://github.com/nrjycyd/WebStack/blob/6869f4b45121b770ffc3e74afa05b2f64ee0a18e/inc/frame/config/metabox.config.php)，在 Shelf 中独立实现，保留既有 Lucide 与文字图标。升级通过 `002_site_icons.sql` 增加字段和图片表，旧网站图标不变。
+
+## GitHub Actions Docker 构建
+
+工作流 `.github/workflows/docker.yml` 在 PR 中运行 Go 测试、静态检查、Compose 校验，以及 amd64 / arm64 原生构建和容器冒烟测试；PR 不登录镜像仓库，也不发布镜像。
+
+冒烟测试使用临时命名卷和随机端口，以 UID 10001、只读根文件系统启动真实容器，验证前台与管理端路由、管理员登录、图标上传、容器重建后数据持久化及数据库备份。完成或失败时清理本次创建的容器和卷。
+
+两种架构都通过后，`main` 的 push 或版本标签 `v*.*.*` 会发布到 `ghcr.io/nrjycyd/shelf`。使用 Actions 自带的 `GITHUB_TOKEN`，不需要配置 Docker Hub 密钥：
+
+| 触发方式                    | 镜像标签                                   |
+| --------------------------- | ------------------------------------------ |
+| push 到 main                | `edge`、`sha-<提交短号>`                   |
+| 正式版本标签，例如 v0.2.1   | `0.2.1`、`0.2`、`latest`、`sha-<提交短号>` |
+| 手动运行，publish=false     | 只构建验证                                 |
+| 手动运行 main，publish=true | 发布 `edge` 和提交标签                     |
+
+版本标签必须与 `package.json` 的版本一致。`latest` 仅在正式版本标签构建通过后更新；main 的日常改动只更新 `edge`。第三方 Actions 固定到完整提交 SHA，发布权限仅授予发布任务。
+
+首次运行前确认仓库启用了 Actions。首次发布后在 GitHub Packages 检查镜像可见性：公开镜像可匿名拉取；私有镜像需要先登录 GHCR。工作流文件合并和构建成功之前，下面的远程镜像不会自动存在。
+
+镜像发布后，可用以下覆盖文件安装（保存为 `compose.ghcr.yaml`，与现有 Compose 共享同一个数据卷）：
+
+```yaml
+services:
+  shelf:
+    image: ghcr.io/nrjycyd/shelf:latest
+```
+
+```sh
+docker compose -f compose.yaml -f compose.ghcr.yaml pull
+docker compose -f compose.yaml -f compose.ghcr.yaml up -d --no-build
+```
+
+本地验证同一套冒烟脚本：
+
+```sh
+docker build -t shelf:ci .
+python3 scripts/docker_smoke.py --image shelf:ci
+```
+
+首次真实 Actions 运行前，本地静态检查不代表云端构建或容器验证已通过。
