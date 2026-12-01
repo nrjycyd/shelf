@@ -88,3 +88,5 @@ SQLite 使用 WAL，整个 `/data` 必须持久化到本地磁盘。容器默认
 PR 任务仅有 contents:read，发布任务额外授予 packages:write。Actions 使用完整 SHA 固定版本。容器冒烟脚本创建专属随机容器/卷，验证 UID、只读根文件系统下启动、路由、登录、上传、容器重建、持久化和备份，最终清理测试资源。
 
 仓库 Actions 需要启用；首次 GHCR 发布需检查包可见性。工作流新增与实际执行通过是两件事，不把 actionlint、本地 Go 测试或交叉编译描述为真实云端容器验证。
+
+管理员可通过 SHELF_ADMIN_USERNAME / SHELF_ADMIN_PASSWORD 配置；仅 serve 启动同步，密码改变时撤销会话，相同密码保持会话。用户名变更新建账号，旧账号保留。两项同时留空跳过，部分配置报错。

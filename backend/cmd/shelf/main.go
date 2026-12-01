@@ -115,6 +115,9 @@ func run() error {
 	if _, e = os.Stat(filepath.Join(c.WebDir, "index.html")); e != nil {
 		return fmt.Errorf("frontend build unavailable in %s: run npm run build or set SHELF_WEB_DIR", c.WebDir)
 	}
+	if e = s.ConfigureAdmin(os.Getenv("SHELF_ADMIN_USERNAME"), os.Getenv("SHELF_ADMIN_PASSWORD")); e != nil {
+		return e
+	}
 	server := &http.Server{Addr: c.Address, Handler: app.NewServer(s, c).Handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 5 * time.Minute, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 1 << 20}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

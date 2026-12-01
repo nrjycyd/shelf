@@ -173,3 +173,30 @@ func (s *Store) ResetAdmin(username, password string) error {
 	}
 	return tx.Commit()
 }
+
+// ConfigureAdmin synchronizes an explicitly configured administrator at server startup.
+// Identical credentials preserve sessions; changing the password revokes them.
+func (s *Store) ConfigureAdmin(username, password string) error {
+	if username == "" && password == "" {
+		return nil
+	}
+	username = strings.TrimSpace(username)
+	if !textOK(username, 1, 40) || strings.ContainsAny(username, " \t\n\r") {
+		return fmt.Errorf("SHELF_ADMIN_USERNAME must be 1–40 characters without whitespace")
+	}
+	if len(password) < 12 || len(password) > 72 {
+		return fmt.Errorf("SHELF_ADMIN_PASSWORD must be 12–72 bytes")
+	}
+	var hash string
+	err := s.DB.QueryRow("SELECT password_hash FROM users WHERE username=?", username).Scan(&hash)
+	if err == sql.ErrNoRows {
+		return s.CreateAdmin(username, password)
+	}
+	if err != nil {
+		return err
+	}
+	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) == nil {
+		return nil
+	}
+	return s.ResetAdmin(username, password)
+}

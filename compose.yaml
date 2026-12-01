@@ -9,6 +9,8 @@ services:
     environment:
       SHELF_PUBLIC_URL: ${SHELF_PUBLIC_URL:-http://localhost:8080}
       SHELF_COOKIE_SECURE: ${SHELF_COOKIE_SECURE:-false}
+      SHELF_ADMIN_USERNAME: ${SHELF_ADMIN_USERNAME:-}
+      SHELF_ADMIN_PASSWORD: ${SHELF_ADMIN_PASSWORD:-}
     volumes:
       - shelf-data:/data
     read_only: true
