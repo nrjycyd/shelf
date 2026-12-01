@@ -8,6 +8,8 @@ export type Category = {
   version: number;
 };
 export type Site = {
+  iconType?: "builtin" | "text" | "image" | "iconify" | "favicon";
+  iconValue?: string;
   id: string;
   name: string;
   description: string;

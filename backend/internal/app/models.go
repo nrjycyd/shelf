@@ -10,6 +10,8 @@ type Category struct {
 	Version   int    `json:"version"`
 }
 type Site struct {
+	IconType    string `json:"iconType"`
+	IconValue   string `json:"iconValue"`
 	ID          string `json:"id"`
 	Name        string `json:"name"`
 	Description string `json:"description"`

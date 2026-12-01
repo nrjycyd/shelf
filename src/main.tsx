@@ -43,7 +43,7 @@ import { Dialog } from "./components/ui/dialog";
 import { api } from "./lib/api";
 import { emptyCatalog } from "./lib/types";
 import type { Catalog } from "./lib/types";
-import { getIcon } from "./lib/icons";
+import { getIcon, SiteGraphic } from "./lib/icons";
 import { Admin } from "./admin/Admin";
 import "./styles.css";
 import "./polish.css";
@@ -59,6 +59,8 @@ type Site = {
   color: string;
   symbol: string;
   icon?: LucideIcon;
+  iconType?: string;
+  iconValue?: string;
   tag?: string;
 };
 function childCategory(site: Site) {
@@ -72,17 +74,12 @@ function read<T>(key: string, fallback: T): T {
   }
 }
 function SiteIcon({ site, small = false }: { site: Site; small?: boolean }) {
-  const Icon = site.icon;
   return (
     <span
       className={"site-icon " + (small ? "small" : "")}
       style={{ color: site.color, background: site.color + "12" }}
     >
-      {Icon ? (
-        <Icon size={small ? 20 : 25} strokeWidth={1.8} />
-      ) : (
-        <span>{site.symbol}</span>
-      )}
+      <SiteGraphic site={site} size={small ? 20 : 25} />
     </span>
   );
 }
@@ -395,12 +392,10 @@ function App() {
     query && engine === "站内"
       ? [{ name: "搜索结果", items: results }]
       : category === "全部网站"
-        ? categories
-            .slice(1)
-            .map((c) => ({
-              name: c.name,
-              items: results.filter((s) => s.category === c.name),
-            }))
+        ? categories.slice(1).map((c) => ({
+            name: c.name,
+            items: results.filter((s) => s.category === c.name),
+          }))
         : [{ name: category, items: results }];
 
   function submitSearch(e: React.FormEvent) {

@@ -100,10 +100,10 @@ docker compose exec shelf shelf admin --username admin --reset
 
 启动时自动执行版本化 SQL 迁移，失败则停止启动；示例数据仅首次初始化导入，不覆盖管理内容。旧程序遇到不认识的迁移版本会拒绝启动。回退旧程序时，可能需要同时恢复升级前数据库，不能只更换旧镜像。
 
-当前版本 `0.2.0`。Dockerfile 支持 BuildKit 目标架构，发布镜像前分别验证 amd64 和 arm64：
+当前版本 `0.2.1`。Dockerfile 支持 BuildKit 目标架构，发布镜像前分别验证 amd64 和 arm64：
 
 ```sh
-docker buildx build --platform linux/amd64,linux/arm64 -t YOUR_REGISTRY/shelf:0.2.0 --push .
+docker buildx build --platform linux/amd64,linux/arm64 -t YOUR_REGISTRY/shelf:0.2.1 --push .
 ```
 
 上面是发布命令示例，不是已经发布的镜像地址。
@@ -157,3 +157,13 @@ go vet ./...
 后端测试覆盖数据初始化与重启、备份恢复、公开目录过滤、校验、并发修改冲突、批量事务、排序、登录、会话过期、退出、CSRF、来源检查与登录限流。浏览器交互和 Docker 容器运行仍需分别验收，构建通过不等于容器部署通过。
 
 代码与接手说明见 [AGENT_HANDOFF.md](AGENT_HANDOFF.md)。
+
+## 网站图标
+
+网站编辑中的“图标来源”支持文字标识、内置图标、图片 / Iconify 和网站 favicon。图片 / Iconify 输入框支持 `https://example.com/logo.png`、`simple-icons:github`、`logos:google-gmail`、`mdi:home`，也可上传本地 PNG、JPEG、GIF 或 WebP。
+
+上传限制 2 MB、2048×2048，由管理员登录及 CSRF 校验保护；服务端检查真实图片格式与解码结果，不接受 SVG 文件上传。图片以内容摘要去重，保存在 SQLite 的 `icon_assets` 表中，与网站、分类一起备份，无需额外挂载 uploads 目录。已上传但未用于网站的图片仍会保留。
+
+外部图片和 Iconify 由浏览器加载，不经过服务器抓取。Iconify 使用 `api.iconify.design`；favicon 直接尝试目标网站的 `/favicon.ico`。外部服务不可达、图片损坏或 HTTPS 页面遇到不兼容的 HTTP 图片时回退到备用文字标识。远程图片内容不会被数据库备份。
+
+交互参考 [WebStack 图标字段](https://github.com/nrjycyd/WebStack/blob/6869f4b45121b770ffc3e74afa05b2f64ee0a18e/inc/frame/config/metabox.config.php)，在 Shelf 中独立实现，保留既有 Lucide 与文字图标。升级通过 `002_site_icons.sql` 增加字段和图片表，旧网站图标不变。

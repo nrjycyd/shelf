@@ -1,3 +1,4 @@
+import { IconField } from "./IconField";
 import { useEffect, useMemo, useState } from "react";
 import {
   Plus,
@@ -17,7 +18,7 @@ import {
 import { api, json } from "../lib/api";
 import type { Site } from "../lib/types";
 import { categoryPath } from "../lib/types";
-import { iconMap, SiteMark } from "../lib/icons";
+import { SiteMark } from "../lib/icons";
 import { Modal, FieldError } from "./Admin";
 import type { PageProps } from "./Admin";
 export function CategoryOptions({ data }: { data: PageProps["data"] }) {
@@ -527,6 +528,8 @@ const blank = (data: PageProps["data"]): Site => ({
   color: "#5776cf",
   symbol: "",
   icon: "",
+  iconType: "text",
+  iconValue: "",
   tag: "",
   sortOrder: 0,
   status: "draft",
@@ -549,7 +552,13 @@ export function SiteEditor({
 }) {
   const [initial] = useState(() => (value === "new" ? blank(data) : value)),
     [form, setForm] = useState<Site>(initial),
-    [busy, setBusy] = useState(false);
+    [busy, setBusy] = useState(false),
+    [uploading, setUploading] = useState(false),
+    [iconFailed, setIconFailed] = useState(false);
+  useEffect(
+    () => setIconFailed(false),
+    [form.iconType, form.iconValue, form.url],
+  );
   useEffect(() => {
     setDirty(JSON.stringify(form) !== JSON.stringify(initial));
     return () => setDirty(false);
@@ -587,7 +596,7 @@ export function SiteEditor({
     <Modal
       open
       onClose={() => {
-        if (!busy) close();
+        if (!busy && !uploading) close();
       }}
       title={value === "new" ? "添加网站" : "编辑网站"}
       description={
@@ -607,7 +616,7 @@ export function SiteEditor({
           );
         }}
       >
-        <fieldset className="admin-editor-body" disabled={busy}>
+        <fieldset className="admin-editor-body" disabled={busy || uploading}>
           <h3>基本信息</h3>
           <label>
             网站名称
@@ -670,42 +679,14 @@ export function SiteEditor({
             <FieldError issue={issue} name="categoryId" />
           </label>
           <h3>展示样式</h3>
-          <div className="admin-form-grid">
-            <label>
-              图标
-              <select
-                value={form.icon}
-                onChange={(e) => change("icon", e.target.value)}
-              >
-                <option value="">文字标识</option>
-                {Object.keys(iconMap).map((name) => (
-                  <option key={name}>{name}</option>
-                ))}
-              </select>
-              <FieldError issue={issue} name="icon" />
-            </label>
-            <label>
-              图标颜色
-              <input
-                type="color"
-                value={form.color}
-                onChange={(e) => change("color", e.target.value)}
-              />
-              <FieldError issue={issue} name="color" />
-            </label>
-          </div>
-          {!form.icon && (
-            <label>
-              文字标识
-              <input
-                maxLength={2}
-                value={form.symbol}
-                onChange={(e) => change("symbol", e.target.value)}
-                placeholder="默认使用名称首字"
-              />
-              <FieldError issue={issue} name="symbol" />
-            </label>
-          )}
+          <IconField
+            form={form}
+            onChange={setForm}
+            uploading={uploading}
+            setUploading={setUploading}
+            mutate={mutate}
+            issue={issue}
+          />
           <label>
             标签（选填）
             <input
@@ -719,7 +700,10 @@ export function SiteEditor({
           <div className="admin-preview">
             <span>卡片预览</span>
             <div>
-              <SiteMark site={{ ...form, name: form.name || "网站名称" }} />
+              <SiteMark
+                site={{ ...form, name: form.name || "网站名称" }}
+                onImageState={(loaded) => setIconFailed(!loaded)}
+              />
               <div>
                 <strong>
                   {form.name || "网站名称"}
@@ -729,6 +713,11 @@ export function SiteEditor({
               </div>
             </div>
           </div>
+          {iconFailed && (
+            <p className="admin-field-hint" role="status">
+              图标加载失败，当前显示备用文字标识。请检查链接或上传图片。
+            </p>
+          )}
           {value !== "new" && (
             <label className="admin-check-label">
               <input
@@ -754,7 +743,7 @@ export function SiteEditor({
           <button
             type="button"
             className="admin-button secondary"
-            disabled={busy}
+            disabled={busy || uploading}
             onClick={close}
           >
             取消
@@ -764,7 +753,7 @@ export function SiteEditor({
               <button
                 type="submit"
                 className="admin-button secondary"
-                disabled={busy || !!duplicate}
+                disabled={busy || uploading || !!duplicate}
                 data-status="draft"
               >
                 <Check size={15} />
@@ -775,7 +764,7 @@ export function SiteEditor({
               type="submit"
               className="admin-button"
               data-status={value === "new" ? "published" : form.status}
-              disabled={busy || !!duplicate}
+              disabled={busy || uploading || !!duplicate}
             >
               {busy
                 ? "保存中…"

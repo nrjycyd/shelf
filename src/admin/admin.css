@@ -1631,3 +1631,65 @@ fieldset.admin-panel-body {
   min-width: 0;
   border: 0;
 }
+
+.admin-custom-icon {
+  margin-bottom: 20px;
+}
+.admin-custom-icon > label {
+  margin-bottom: 9px;
+}
+.admin-icon-examples {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+.admin-icon-examples button {
+  font-size: 11px;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg);
+  color: var(--admin-muted);
+}
+.admin-icon-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 4px 0 9px;
+}
+.admin-drawer .admin-icon-upload {
+  position: relative;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 10px 12px;
+  font-size: 12px;
+  min-height: 42px;
+  cursor: pointer;
+  overflow: hidden;
+}
+.admin-icon-upload:focus-within {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.admin-drawer .admin-icon-upload input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.admin-icon-tools > a {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--blue-text);
+}

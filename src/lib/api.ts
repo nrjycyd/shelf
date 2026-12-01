@@ -19,7 +19,9 @@ export async function api<T>(
     ...options,
     credentials: "same-origin",
     headers: {
-      "Content-Type": "application/json",
+      ...(!(options.body instanceof FormData)
+        ? { "Content-Type": "application/json" }
+        : {}),
       ...(csrf ? { "X-CSRF-Token": csrf } : {}),
       ...options.headers,
     },
@@ -61,4 +63,13 @@ export async function downloadBackup() {
       ?.match(/filename="([^"]+)"/)?.[1] || "shelf-backup.db";
   anchor.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export async function uploadIcon(file: File) {
+  const body = new FormData();
+  body.append("file", file);
+  return api<{ url: string; width: number; height: number }>("/admin/icons", {
+    method: "POST",
+    body,
+  });
 }

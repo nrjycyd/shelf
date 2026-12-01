@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-const Version = "0.2.0"
+const Version = "0.2.1"
 
 type Config struct {
 	Address, DataDir, WebDir, PublicURL string

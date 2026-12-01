@@ -180,13 +180,13 @@ func (s *Store) Catalog(ctx context.Context, public bool) (Catalog, error) {
 			out.Categories = append(out.Categories, c)
 		}
 	}
-	rows, e = tx.QueryContext(ctx, "SELECT id,name,description,url,category_id,color,symbol,icon,tag,sort_order,status,version FROM sites ORDER BY sort_order,id")
+	rows, e = tx.QueryContext(ctx, "SELECT id,name,description,url,category_id,color,symbol,icon,tag,sort_order,status,version,icon_type,icon_value FROM sites ORDER BY sort_order,id")
 	if e != nil {
 		return out, e
 	}
 	for rows.Next() {
 		var v Site
-		if e = rows.Scan(&v.ID, &v.Name, &v.Description, &v.URL, &v.CategoryID, &v.Color, &v.Symbol, &v.Icon, &v.Tag, &v.SortOrder, &v.Status, &v.Version); e != nil {
+		if e = rows.Scan(&v.ID, &v.Name, &v.Description, &v.URL, &v.CategoryID, &v.Color, &v.Symbol, &v.Icon, &v.Tag, &v.SortOrder, &v.Status, &v.Version, &v.IconType, &v.IconValue); e != nil {
 			rows.Close()
 			return out, e
 		}

@@ -83,6 +83,9 @@ func saveSite(tx *sql.Tx, v Site, create bool) (Site, error) {
 	if !colorPattern.MatchString(v.Color) {
 		return v, bad("请选择有效颜色", "color")
 	}
+	if e = validateSiteIcon(tx, &v); e != nil {
+		return v, e
+	}
 	if !icons[v.Icon] {
 		return v, bad("请选择内置图标", "icon")
 	}
@@ -104,10 +107,10 @@ func saveSite(tx *sql.Tx, v Site, create bool) (Site, error) {
 		if e = tx.QueryRow("SELECT COALESCE(MAX(sort_order),-1)+1 FROM sites WHERE category_id=?", v.CategoryID).Scan(&v.SortOrder); e != nil {
 			return v, e
 		}
-		_, e = tx.Exec("INSERT INTO sites(id,name,description,url,category_id,color,symbol,icon,tag,sort_order,status) VALUES(?,?,?,?,?,?,?,?,?,?,?)", v.ID, v.Name, v.Description, v.URL, v.CategoryID, v.Color, v.Symbol, v.Icon, v.Tag, v.SortOrder, v.Status)
+		_, e = tx.Exec("INSERT INTO sites(id,name,description,url,category_id,color,symbol,icon,tag,sort_order,status,icon_type,icon_value) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)", v.ID, v.Name, v.Description, v.URL, v.CategoryID, v.Color, v.Symbol, v.Icon, v.Tag, v.SortOrder, v.Status, v.IconType, v.IconValue)
 	} else {
 		var result sql.Result
-		result, e = tx.Exec("UPDATE sites SET name=?,description=?,url=?,category_id=?,color=?,symbol=?,icon=?,tag=?,status=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND version=?", v.Name, v.Description, v.URL, v.CategoryID, v.Color, v.Symbol, v.Icon, v.Tag, v.Status, v.ID, v.Version)
+		result, e = tx.Exec("UPDATE sites SET name=?,description=?,url=?,category_id=?,color=?,symbol=?,icon=?,tag=?,status=?,icon_type=?,icon_value=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND version=?", v.Name, v.Description, v.URL, v.CategoryID, v.Color, v.Symbol, v.Icon, v.Tag, v.Status, v.IconType, v.IconValue, v.ID, v.Version)
 		e = changed(result, e)
 		v.Version++
 	}
