@@ -26,7 +26,7 @@
 | `backend/internal/app/migrations/` | 按文件名排序的 SQL 迁移；已发布迁移不修改，升级新增文件           |
 | `backend/internal/app/seed.json`   | 仅首次初始化的 32 个网站及 31 个分类，保留旧网站 ID               |
 | `backend/internal/app/app_test.go` | 后端集成测试（真实临时 SQLite 数据库与 HTTP handler）             |
-| `Dockerfile` / `compose.yaml`      | 多阶段构建、单容器、非 root、命名数据卷                           |
+| `Dockerfile` / `compose.yaml`      | 多阶段构建、单容器、root、命名数据卷                           |
 
 前台 CSS 仍按 styles → polish → typography 导入；管理端选择器加 admin 前缀。Button、Dialog 使用本地 shadcn/ui 风格封装，后台弹层直接复用已安装的 Radix Dialog。未安装整套 Shadcn Admin、React Router 或状态库。
 
@@ -54,7 +54,7 @@
 
 完整命令见 README。默认 Compose 从源码构建 `shelf:0.2.1`，远程镜像以 GHCR 工作流发布结果为准。单个 Go 进程提供 React 静态资源与 API；无需 Node 运行时或独立 Nginx 容器。
 
-SQLite 使用 WAL，整个 `/data` 必须持久化到本地磁盘。容器用户 10001:10001。默认命名卷自动具备权限，自定义 bind mount 要事先处理权限。
+SQLite 使用 WAL，整个 `/data` 必须持久化到本地磁盘。容器默认用户 0:0；Compose 在 cap_drop ALL 后仅添加 DAC_OVERRIDE，兼容旧 UID 10001 数据，不递归 chown。Unraid 需更新镜像并在 --cap-drop ALL 后添加 --cap-add DAC_OVERRIDE。
 
 备份用 `VACUUM INTO` 生成一致性快照；恢复需停服务并保留当前数据目录，清理旧 WAL/SHM，修正文件权限。备份包含会话，恢复后通过管理员重置命令撤销恢复出的会话。
 
@@ -88,3 +88,5 @@ SQLite 使用 WAL，整个 `/data` 必须持久化到本地磁盘。容器用户
 PR 任务仅有 contents:read，发布任务额外授予 packages:write。Actions 使用完整 SHA 固定版本。容器冒烟脚本创建专属随机容器/卷，验证 UID、只读根文件系统下启动、路由、登录、上传、容器重建、持久化和备份，最终清理测试资源。
 
 仓库 Actions 需要启用；首次 GHCR 发布需检查包可见性。工作流新增与实际执行通过是两件事，不把 actionlint、本地 Go 测试或交叉编译描述为真实云端容器验证。
+
+管理员可通过 USERNAME / PASSWORD 配置；仅 serve 启动同步，密码改变时撤销会话，相同密码保持会话。用户名变更新建账号，旧账号保留。两项同时留空跳过，部分配置报错。

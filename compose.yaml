@@ -9,6 +9,8 @@ services:
     environment:
       SHELF_PUBLIC_URL: ${SHELF_PUBLIC_URL:-http://localhost:8080}
       SHELF_COOKIE_SECURE: ${SHELF_COOKIE_SECURE:-false}
+      USERNAME: ${USERNAME:-}
+      PASSWORD: ${PASSWORD:-}
     volumes:
       - shelf-data:/data
     read_only: true
@@ -18,6 +20,8 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
+    cap_add:
+      - DAC_OVERRIDE
     stop_grace_period: 15s
     logging:
       driver: json-file
