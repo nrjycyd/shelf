@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/binary"
 	"encoding/json"
 	"image"
 	"image/color"
@@ -11,8 +12,10 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -177,5 +180,301 @@ func TestIconSourcesAndLegacyMigration(t *testing.T) {
 	sites := catalog(t, migrated, false).Sites
 	if len(sites) != 1 || sites[0].IconType != "builtin" || sites[0].Icon != "Github" || sites[0].Description != "keep me" {
 		t.Fatal("migration changed existing catalog or icon")
+	}
+}
+
+func testICOWithPNG(t *testing.T, pngBytes []byte) []byte {
+	t.Helper()
+	buf := make([]byte, 22+len(pngBytes))
+	binary.LittleEndian.PutUint16(buf[0:2], 0)
+	binary.LittleEndian.PutUint16(buf[2:4], 1)
+	binary.LittleEndian.PutUint16(buf[4:6], 1)
+	buf[6] = 32
+	buf[7] = 32
+	binary.LittleEndian.PutUint32(buf[14:18], uint32(len(pngBytes)))
+	binary.LittleEndian.PutUint32(buf[18:22], 22)
+	copy(buf[22:], pngBytes)
+	return buf
+}
+
+func TestFetchIconFromURLAndSSRF(t *testing.T) {
+	s := testStore(t)
+	if e := s.CreateAdmin("admin", "test-password-long"); e != nil {
+		t.Fatal(e)
+	}
+	png64 := testPNG(t, 64)
+	icoBytes := testICOWithPNG(t, testPNG(t, 32))
+	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/html":
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = w.Write([]byte(`<html><head><link rel="icon" href="/skip.svg" type="image/svg+xml"><link rel="apple-touch-icon" sizes="180x180" href="/apple.png"></head></html>`))
+		case "/apple.png":
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write(png64)
+		case "/ico-only":
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = w.Write([]byte(`<html><head></head></html>`))
+		case "/favicon.ico":
+			w.Header().Set("Content-Type", "image/x-icon")
+			_, _ = w.Write(icoBytes)
+		case "/svg-only":
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = w.Write([]byte(`<html><head><link rel="icon" href="/only.svg"></head></html>`))
+		case "/only.svg":
+			w.Header().Set("Content-Type", "image/svg+xml")
+			_, _ = w.Write([]byte(`<svg xmlns="http://www.w3.org/2000/svg"></svg>`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer remote.Close()
+
+	srv := NewServer(s, Config{DataDir: filepath.Dir(s.Path)})
+	srv.IconClient = remote.Client()
+	h := srv.Handler()
+
+	login := request(t, h, "POST", "/api/v1/auth/login", map[string]string{"username": "admin", "password": "test-password-long"}, nil, "", "")
+	cookie := login.Result().Cookies()[0]
+	var who Identity
+	if e := json.Unmarshal(login.Body.Bytes(), &who); e != nil {
+		t.Fatal(e)
+	}
+
+	if w := request(t, h, "POST", "/api/v1/admin/icons/fetch", map[string]string{"url": remote.URL + "/html"}, nil, "", ""); w.Code != 401 {
+		t.Fatalf("anonymous fetch allowed: %d", w.Code)
+	}
+	if w := request(t, h, "POST", "/api/v1/admin/icons/fetch", map[string]string{"url": remote.URL + "/html"}, cookie, "", ""); w.Code != 403 {
+		t.Fatalf("CSRF-free fetch allowed: %d", w.Code)
+	}
+
+	w := request(t, h, "POST", "/api/v1/admin/icons/fetch", map[string]string{"url": remote.URL + "/html"}, cookie, who.CSRF, "")
+	if w.Code != 200 {
+		t.Fatalf("fetch html icon: %d %s", w.Code, w.Body.String())
+	}
+	var out struct {
+		URL    string `json:"url"`
+		Width  int    `json:"width"`
+		Height int    `json:"height"`
+	}
+	if e := json.Unmarshal(w.Body.Bytes(), &out); e != nil {
+		t.Fatal(e)
+	}
+	if out.Width != 64 || out.URL == "" {
+		t.Fatalf("unexpected fetched icon: %+v", out)
+	}
+	asset := request(t, h, "GET", out.URL, nil, nil, "", "")
+	if asset.Code != 200 || !bytes.Equal(asset.Body.Bytes(), png64) {
+		t.Fatalf("cached icon mismatch: %d", asset.Code)
+	}
+
+	wICO := request(t, h, "POST", "/api/v1/admin/icons/fetch", map[string]string{"url": remote.URL + "/ico-only"}, cookie, who.CSRF, "")
+	if wICO.Code != 200 {
+		t.Fatalf("fetch favicon.ico fallback: %d %s", wICO.Code, wICO.Body.String())
+	}
+
+	// Verify SSRF IP filter rejects private/loopback/link-local/CGNAT addresses and allows public IPs.
+	for _, tc := range []struct {
+		addr string
+		ok   bool
+	}{
+		{"127.0.0.1", false},
+		{"10.0.0.1", false},
+		{"172.16.0.1", false},
+		{"192.168.1.1", false},
+		{"169.254.169.254", false},
+		{"100.64.0.1", false},
+		{"::1", false},
+		{"fe80::1", false},
+		{"1.1.1.1", true},
+		{"8.8.8.8", true},
+	} {
+		ip := netip.MustParseAddr(tc.addr)
+		if isPublicIP(ip) != tc.ok {
+			t.Fatalf("isPublicIP(%s) = %v, want %v", tc.addr, isPublicIP(ip), tc.ok)
+		}
+	}
+
+	// Production default client must refuse loopback httptest URLs.
+	prod := NewServer(s, Config{DataDir: filepath.Dir(s.Path)}).Handler()
+	blocked := request(t, prod, "POST", "/api/v1/admin/icons/fetch", map[string]string{"url": remote.URL + "/html"}, cookie, who.CSRF, "")
+	if blocked.Code != 422 {
+		t.Fatalf("expected SSRF block (422), got %d %s", blocked.Code, blocked.Body.String())
+	}
+}
+
+func TestSettingsCustomLogo(t *testing.T) {
+	s := testStore(t)
+	if e := s.CreateAdmin("admin", "test-password-long"); e != nil {
+		t.Fatal(e)
+	}
+	h := NewServer(s, Config{DataDir: filepath.Dir(s.Path)}).Handler()
+
+	login := request(t, h, "POST", "/api/v1/auth/login", map[string]string{"username": "admin", "password": "test-password-long"}, nil, "", "")
+	cookie := login.Result().Cookies()[0]
+	var who Identity
+	if e := json.Unmarshal(login.Body.Bytes(), &who); e != nil {
+		t.Fatal(e)
+	}
+
+	// Upload a raster logo via the shared icon upload endpoint.
+	upload := iconRequest(t, h, testPNG(t, 32), cookie, who.CSRF)
+	if upload.Code != 200 {
+		t.Fatalf("upload logo: %d %s", upload.Code, upload.Body.String())
+	}
+	var uploaded struct {
+		URL string `json:"url"`
+	}
+	if e := json.Unmarshal(upload.Body.Bytes(), &uploaded); e != nil {
+		t.Fatal(e)
+	}
+
+	// Reject javascript: scheme and missing local icon asset.
+	badScheme := request(t, h, "PUT", "/api/v1/admin/settings", Settings{
+		Name:        "拾页",
+		Description: "工作台",
+		Footer:      "页脚",
+		Logo:        "javascript:alert(1)",
+		Version:     1,
+	}, cookie, who.CSRF, "")
+	if badScheme.Code != 400 {
+		t.Fatalf("expected 400 for javascript logo, got %d", badScheme.Code)
+	}
+	missingAsset := request(t, h, "PUT", "/api/v1/admin/settings", Settings{
+		Name:        "拾页",
+		Description: "工作台",
+		Footer:      "页脚",
+		Logo:        "/api/v1/icons/" + strings.Repeat("a", 64),
+		Version:     1,
+	}, cookie, who.CSRF, "")
+	if missingAsset.Code != 400 {
+		t.Fatalf("expected 400 for missing asset logo, got %d", missingAsset.Code)
+	}
+
+	// Save uploaded logo.
+	save := request(t, h, "PUT", "/api/v1/admin/settings", Settings{
+		Name:        "拾页",
+		Description: "工作台",
+		Footer:      "页脚",
+		Logo:        uploaded.URL,
+		Version:     1,
+	}, cookie, who.CSRF, "")
+	if save.Code != 200 {
+		t.Fatalf("save settings with logo: %d %s", save.Code, save.Body.String())
+	}
+
+	// Verify public catalog exposes the custom logo.
+	pub := request(t, h, "GET", "/api/v1/catalog", nil, nil, "", "")
+	if pub.Code != 200 {
+		t.Fatalf("public catalog: %d", pub.Code)
+	}
+	var cat Catalog
+	if e := json.Unmarshal(pub.Body.Bytes(), &cat); e != nil {
+		t.Fatal(e)
+	}
+	if cat.Settings.Logo != uploaded.URL || cat.Settings.Version != 2 {
+		t.Fatalf("unexpected settings after logo save: %+v", cat.Settings)
+	}
+
+	// Reset logo back to empty (default brand icon).
+	reset := request(t, h, "PUT", "/api/v1/admin/settings", Settings{
+		Name:        "拾页",
+		Description: "工作台",
+		Footer:      "页脚",
+		Logo:        "",
+		Version:     2,
+	}, cookie, who.CSRF, "")
+	if reset.Code != 200 {
+		t.Fatalf("reset settings logo: %d %s", reset.Code, reset.Body.String())
+	}
+}
+
+func TestCategoryCustomIcons(t *testing.T) {
+	s := testStore(t)
+	if e := s.CreateAdmin("admin", "test-password-long"); e != nil {
+		t.Fatal(e)
+	}
+	h := NewServer(s, Config{DataDir: filepath.Dir(s.Path)}).Handler()
+
+	login := request(t, h, "POST", "/api/v1/auth/login", map[string]string{"username": "admin", "password": "test-password-long"}, nil, "", "")
+	cookie := login.Result().Cookies()[0]
+	var who Identity
+	if e := json.Unmarshal(login.Body.Bytes(), &who); e != nil {
+		t.Fatal(e)
+	}
+
+	upload := iconRequest(t, h, testPNG(t, 32), cookie, who.CSRF)
+	if upload.Code != 200 {
+		t.Fatalf("upload icon: %d %s", upload.Code, upload.Body.String())
+	}
+	var uploaded struct {
+		URL string `json:"url"`
+	}
+	if e := json.Unmarshal(upload.Body.Bytes(), &uploaded); e != nil {
+		t.Fatal(e)
+	}
+
+	// Create category with Iconify icon.
+	createRes := request(t, h, "POST", "/api/v1/admin/categories", Category{
+		Name:      "效率神器",
+		Icon:      "Compass",
+		IconType:  "iconify",
+		IconValue: "Lucide:Rocket",
+		Enabled:   true,
+	}, cookie, who.CSRF, "")
+	if createRes.Code != 200 {
+		t.Fatalf("create iconify category: %d %s", createRes.Code, createRes.Body.String())
+	}
+	var created Category
+	if e := json.Unmarshal(createRes.Body.Bytes(), &created); e != nil {
+		t.Fatal(e)
+	}
+	if created.IconType != "iconify" || created.IconValue != "lucide:rocket" {
+		t.Fatalf("unexpected iconify category: %+v", created)
+	}
+
+	// Update category to uploaded image.
+	created.IconType = "image"
+	created.IconValue = uploaded.URL
+	updateRes := request(t, h, "PUT", "/api/v1/admin/categories/"+created.ID, created, cookie, who.CSRF, "")
+	if updateRes.Code != 200 {
+		t.Fatalf("update image category: %d %s", updateRes.Code, updateRes.Body.String())
+	}
+
+	// Reject invalid Iconify name and javascript: URL.
+	badIconify := request(t, h, "POST", "/api/v1/admin/categories", Category{
+		Name:      "无效图标分类",
+		IconType:  "iconify",
+		IconValue: "not-valid-name",
+		Enabled:   true,
+	}, cookie, who.CSRF, "")
+	if badIconify.Code != 400 {
+		t.Fatalf("expected 400 for invalid iconify, got %d", badIconify.Code)
+	}
+	badImg := request(t, h, "POST", "/api/v1/admin/categories", Category{
+		Name:      "危险链接分类",
+		IconType:  "image",
+		IconValue: "javascript:alert(1)",
+		Enabled:   true,
+	}, cookie, who.CSRF, "")
+	if badImg.Code != 400 {
+		t.Fatalf("expected 400 for javascript image url, got %d", badImg.Code)
+	}
+
+	// Verify public catalog exposes iconType and iconValue.
+	pub := request(t, h, "GET", "/api/v1/catalog", nil, nil, "", "")
+	var cat Catalog
+	if e := json.Unmarshal(pub.Body.Bytes(), &cat); e != nil {
+		t.Fatal(e)
+	}
+	var found *Category
+	for i := range cat.Categories {
+		if cat.Categories[i].ID == created.ID {
+			found = &cat.Categories[i]
+			break
+		}
+	}
+	if found == nil || found.IconType != "image" || found.IconValue != uploaded.URL {
+		t.Fatalf("expected custom image category in catalog, got: %+v", found)
 	}
 }

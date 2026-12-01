@@ -1,9 +1,17 @@
-import { Upload, Image as ImageIcon, ArrowUpRight } from "lucide-react";
-import { uploadIcon, ApiError } from "../lib/api";
+import { useState } from "react";
+import {
+  ArrowUpRight,
+  Download,
+  Globe,
+  LoaderCircle,
+  Upload,
+} from "lucide-react";
+import { ApiError, fetchSiteIcon, uploadIcon } from "../lib/api";
 import { iconMap, isIconifyName } from "../lib/icons";
 import type { Site } from "../lib/types";
 import { FieldError } from "./Admin";
 import type { PageProps } from "./Admin";
+
 export function IconField({
   form,
   onChange,
@@ -19,14 +27,42 @@ export function IconField({
   mutate: PageProps["mutate"];
   issue: PageProps["issue"];
 }) {
-  const type = form.iconType || (form.icon ? "builtin" : "text"),
-    custom = type === "image" || type === "iconify";
+  const [fetching, setFetching] = useState(false);
+  const type = form.iconType || (form.icon ? "builtin" : "favicon");
+  const custom = type === "image" || type === "iconify";
+
   const customValue = (value: string) =>
     onChange({
       ...form,
       iconType: isIconifyName(value) ? "iconify" : "image",
       iconValue: value,
     });
+
+  const handleFetchFromURL = async () => {
+    const url = form.url.trim();
+    if (!url) return;
+    setFetching(true);
+    setUploading(true);
+    try {
+      let result: { url: string; width: number; height: number } | undefined;
+      const ok = await mutate(async () => {
+        result = await fetchSiteIcon(url);
+      }, "已提取高清图标并缓存到本地数据库");
+      if (ok && result) {
+        onChange({
+          ...form,
+          iconType: "image",
+          iconValue: result.url,
+        });
+      }
+    } finally {
+      setFetching(false);
+      setUploading(false);
+    }
+  };
+
+  const canFetch = /^https?:\/\/[^/\s]+/i.test(form.url.trim());
+
   return (
     <>
       <div className="admin-form-grid">
@@ -41,19 +77,19 @@ export function IconField({
                 iconType:
                   value === "custom" ? "image" : (value as Site["iconType"]),
                 iconValue: custom && value === "custom" ? form.iconValue : "",
-                icon: value === "builtin" ? form.icon || "Compass" : form.icon,
+                icon: value === "builtin" ? form.icon || "Compass" : "",
               });
             }}
           >
+            <option value="favicon">网址自动提取（默认）</option>
+            <option value="custom">已缓存 / 上传图片 / Iconify</option>
             <option value="text">文字标识</option>
-            <option value="builtin">内置图标</option>
-            <option value="custom">图片 / Iconify</option>
-            <option value="favicon">网站 favicon</option>
+            <option value="builtin">内置图标（兼容）</option>
           </select>
           <FieldError issue={issue} name="iconType" />
         </label>
         <label>
-          图标颜色
+          回退徽章色
           <input
             type="color"
             value={form.color}
@@ -62,6 +98,36 @@ export function IconField({
           <FieldError issue={issue} name="color" />
         </label>
       </div>
+
+      {type === "favicon" && (
+        <div className="admin-favicon-box">
+          <div className="admin-info">
+            <Globe size={16} />
+            <span>
+              默认从网址自动提取图标；点击下方按钮可由服务端抓取高清图标并缓存到数据库，前台本地秒开且随备份保存。
+            </span>
+          </div>
+          <div className="admin-icon-tools">
+            <button
+              type="button"
+              className="admin-button secondary small"
+              disabled={!canFetch || uploading || fetching}
+              onClick={() => void handleFetchFromURL()}
+            >
+              {fetching ? (
+                <LoaderCircle size={14} className="admin-spin" />
+              ) : (
+                <Download size={14} />
+              )}
+              {fetching ? "正在抓取高清图标…" : "抓取高清图标并缓存"}
+            </button>
+            {!canFetch && (
+              <span className="admin-field-hint">请先填写完整的 http(s) 网址</span>
+            )}
+          </div>
+        </div>
+      )}
+
       {type === "builtin" && (
         <label>
           内置图标
@@ -76,6 +142,7 @@ export function IconField({
           <FieldError issue={issue} name="icon" />
         </label>
       )}
+
       {custom && (
         <div className="admin-custom-icon">
           <label>
@@ -84,7 +151,7 @@ export function IconField({
               maxLength={2048}
               value={form.iconValue || ""}
               onChange={(e) => customValue(e.target.value)}
-              placeholder="https://… 或 simple-icons:github"
+              placeholder="/api/v1/icons/…、https://… 或 simple-icons:github"
             />
             <FieldError issue={issue} name="iconValue" />
           </label>
@@ -102,9 +169,22 @@ export function IconField({
             )}
           </div>
           <div className="admin-icon-tools">
+            <button
+              type="button"
+              className="admin-button secondary small"
+              disabled={!canFetch || uploading || fetching}
+              onClick={() => void handleFetchFromURL()}
+            >
+              {fetching ? (
+                <LoaderCircle size={14} className="admin-spin" />
+              ) : (
+                <Download size={14} />
+              )}
+              {fetching ? "抓取中…" : "重新从网址抓取"}
+            </button>
             <label className="admin-icon-upload">
-              <Upload size={16} />
-              {uploading ? "正在上传…" : "上传本地图片"}
+              <Upload size={15} />
+              {uploading && !fetching ? "正在上传…" : "上传本地图片"}
               <input
                 aria-label="上传本地图片"
                 type="file"
@@ -138,30 +218,24 @@ export function IconField({
               target="_blank"
               rel="noreferrer"
             >
-              搜索 Iconify 图标
+              Iconify
               <ArrowUpRight size={13} />
             </a>
           </div>
           <p className="admin-field-hint">
-            PNG、JPEG、GIF 或 WebP，最多 2
-            MB、2048×2048。上传图片随数据库一起备份。
+            支持 PNG、JPEG、GIF、WebP（≤2 MB、2048×2048），缓存与上传的图标随数据库一起备份。
           </p>
           <FieldError issue={issue} name="file" />
         </div>
       )}
-      {type === "favicon" && (
-        <div className="admin-info">
-          <ImageIcon size={17} />
-          <span>使用网站根目录的 /favicon.ico，无法加载时显示文字标识。</span>
-        </div>
-      )}
+
       <label>
         {type === "text" ? "文字标识" : "备用文字标识"}
         <input
           maxLength={2}
           value={form.symbol}
           onChange={(e) => onChange({ ...form, symbol: e.target.value })}
-          placeholder="默认使用名称首字"
+          placeholder="图标无法加载时显示，默认取名称首字"
         />
         <FieldError issue={issue} name="symbol" />
       </label>

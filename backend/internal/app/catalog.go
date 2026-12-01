@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"net/url"
 	"regexp"
@@ -124,14 +125,14 @@ func (s *Store) SaveCategory(ctx context.Context, c Category, create bool) (Cate
 	if !textOK(c.Name, 1, 30) || c.Name == "全部" || c.Name == "全部网站" || c.Name == "我的收藏" || c.Name == "其他" {
 		return c, bad("名称需为 1–30 个字符，且不能使用系统保留名称", "name")
 	}
-	if !icons[c.Icon] {
-		return c, bad("请选择内置图标", "icon")
-	}
 	tx, e := s.DB.BeginTx(ctx, nil)
 	if e != nil {
 		return c, e
 	}
 	defer tx.Rollback()
+	if e = validateCategoryIcon(tx, &c); e != nil {
+		return c, e
+	}
 	if c.ParentID != "" {
 		if c.ParentID == c.ID {
 			return c, bad("分类不能作为自己的父分类", "parentId")
@@ -161,10 +162,10 @@ func (s *Store) SaveCategory(ctx context.Context, c Category, create bool) (Cate
 		if e = tx.QueryRow("SELECT COALESCE(MAX(sort_order),-1)+1 FROM categories WHERE COALESCE(parent_id,'')=?", c.ParentID).Scan(&c.SortOrder); e != nil {
 			return c, e
 		}
-		_, e = tx.Exec("INSERT INTO categories(id,parent_id,name,icon,sort_order,enabled) VALUES(?,NULLIF(?,''),?,?,?,?)", c.ID, c.ParentID, c.Name, c.Icon, c.SortOrder, c.Enabled)
+		_, e = tx.Exec("INSERT INTO categories(id,parent_id,name,icon,icon_type,icon_value,sort_order,enabled) VALUES(?,NULLIF(?,''),?,?,?,?,?,?)", c.ID, c.ParentID, c.Name, c.Icon, c.IconType, c.IconValue, c.SortOrder, c.Enabled)
 	} else {
 		var result sql.Result
-		result, e = tx.Exec("UPDATE categories SET parent_id=NULLIF(?,''),name=?,icon=?,enabled=?,version=version+1 WHERE id=? AND version=?", c.ParentID, c.Name, c.Icon, c.Enabled, c.ID, c.Version)
+		result, e = tx.Exec("UPDATE categories SET parent_id=NULLIF(?,''),name=?,icon=?,icon_type=?,icon_value=?,enabled=?,version=version+1 WHERE id=? AND version=?", c.ParentID, c.Name, c.Icon, c.IconType, c.IconValue, c.Enabled, c.ID, c.Version)
 		e = changed(result, e)
 		c.Version++
 	}
@@ -285,6 +286,7 @@ func (s *Store) SaveSettings(ctx context.Context, v Settings) error {
 	v.Name = strings.TrimSpace(v.Name)
 	v.Description = strings.TrimSpace(v.Description)
 	v.Footer = strings.TrimSpace(v.Footer)
+	v.Logo = strings.TrimSpace(v.Logo)
 	if !textOK(v.Name, 1, 30) {
 		return bad("站点名称需为 1–30 个字符", "name")
 	}
@@ -294,7 +296,34 @@ func (s *Store) SaveSettings(ctx context.Context, v Settings) error {
 	if !textOK(v.Footer, 0, 100) {
 		return bad("页脚最多 100 个字符", "footer")
 	}
-	return changed(s.DB.ExecContext(ctx, "UPDATE settings SET name=?,description=?,footer=?,version=version+1 WHERE id=1 AND version=?", v.Name, v.Description, v.Footer, v.Version))
+	if v.Logo != "" {
+		if match := assetPattern.FindStringSubmatch(v.Logo); match != nil {
+			var count int
+			if e := s.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM icon_assets WHERE id=?", match[1]).Scan(&count); e != nil {
+				return e
+			}
+			if count == 0 {
+				return bad("上传的 Logo 不存在，请重新上传", "logo")
+			}
+		} else {
+			u, e := url.Parse(v.Logo)
+			if e != nil || u.Hostname() == "" || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") || len(v.Logo) > 2048 {
+				return bad("请输入有效的 http(s) 图片链接，或上传本地图片", "logo")
+			}
+		}
+	}
+	if v.Widgets == nil {
+		return changed(s.DB.ExecContext(ctx, "UPDATE settings SET name=?,description=?,footer=?,logo=?,version=version+1 WHERE id=1 AND version=?", v.Name, v.Description, v.Footer, v.Logo, v.Version))
+	}
+	normalized, e := normalizeHeaderWidgets(*v.Widgets)
+	if e != nil {
+		return e
+	}
+	encoded, e := json.Marshal(normalized)
+	if e != nil {
+		return e
+	}
+	return changed(s.DB.ExecContext(ctx, "UPDATE settings SET name=?,description=?,footer=?,logo=?,widgets=?,version=version+1 WHERE id=1 AND version=?", v.Name, v.Description, v.Footer, v.Logo, string(encoded), v.Version))
 }
 
 var legacyID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)

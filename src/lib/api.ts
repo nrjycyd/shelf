@@ -73,3 +73,10 @@ export async function uploadIcon(file: File) {
     body,
   });
 }
+
+export async function fetchSiteIcon(url: string) {
+  return api<{ url: string; width: number; height: number; source?: string }>(
+    "/admin/icons/fetch",
+    json("POST", { url }),
+  );
+}

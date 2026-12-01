@@ -1,0 +1,1 @@
+ALTER TABLE settings ADD COLUMN widgets TEXT NOT NULL DEFAULT '{}';

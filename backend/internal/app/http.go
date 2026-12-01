@@ -17,10 +17,11 @@ import (
 )
 
 type Server struct {
-	Store     *Store
-	Config    Config
-	Limiter   limiter
-	DummyHash string
+	Store      *Store
+	Config     Config
+	Limiter    limiter
+	DummyHash  string
+	IconClient *http.Client
 }
 
 func NewServer(s *Store, c Config) *Server {
@@ -83,6 +84,7 @@ func (a *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/icons/{id}", a.serveIcon)
 	mux.HandleFunc("POST /api/v1/admin/icons", a.protected(a.uploadIcon))
+	mux.HandleFunc("POST /api/v1/admin/icons/fetch", a.protected(a.fetchIconFromURL))
 	mux.HandleFunc("GET /api/healthz", func(w http.ResponseWriter, r *http.Request) {
 		if e := a.Store.DB.PingContext(r.Context()); e != nil {
 			respond(w, 503, map[string]string{"status": "unavailable"})
@@ -228,6 +230,18 @@ func (a *Server) Handler() http.Handler {
 		}
 		respond(w, 200, map[string]bool{"ok": true})
 	}))
+	mux.HandleFunc("PUT /api/v1/admin/plugins", a.protected(func(w http.ResponseWriter, r *http.Request) {
+		var p PluginsPayload
+		if e := decode(w, r, &p); e != nil {
+			a.fail(w, e)
+			return
+		}
+		if e := a.Store.SavePlugins(r.Context(), p); e != nil {
+			a.fail(w, e)
+			return
+		}
+		respond(w, 200, map[string]bool{"ok": true})
+	}))
 	mux.HandleFunc("GET /api/v1/admin/system", a.protected(func(w http.ResponseWriter, r *http.Request) {
 		var migration string
 		if e := a.Store.DB.QueryRowContext(r.Context(), "SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1").Scan(&migration); e != nil {
@@ -272,7 +286,7 @@ func (a *Server) Handler() http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
 		w.Header().Set("X-Frame-Options", "DENY")
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: http: data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: http: data:; font-src 'self'; connect-src 'self' https://api.myip.la https://myip.ipip.net https://api.open-meteo.com https://geocoding-api.open-meteo.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
 		if strings.HasPrefix(r.URL.Path, "/api/") {
 			w.Header().Set("Cache-Control", "no-store")
 		}
