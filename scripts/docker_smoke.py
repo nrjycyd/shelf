@@ -53,7 +53,7 @@ def run(image, platform):
     def start():
         nonlocal created_container
         args = ["run", "--detach", "--pull=never", "--name", container,
-                "--read-only", "--cap-drop=ALL", "--cap-add=DAC_OVERRIDE", "--security-opt=no-new-privileges:true",
+                "--read-only", "--cap-drop=ALL", "--cap-add=DAC_OVERRIDE", "--cap-add=CHOWN", "--security-opt=no-new-privileges:true",
                 "--tmpfs", "/tmp:rw,size=16m,mode=1777", "--mount", f"source={volume},target=/data",
                 "--env", "USERNAME=smoke", "--env", "PASSWORD=" + password,
                 "--publish", "127.0.0.1::8080", "--health-interval=2s", "--health-timeout=3s",
@@ -82,8 +82,10 @@ def run(image, platform):
                  "--user", "0:0", "--entrypoint", "sh"]
         if platform:
             setup += ["--platform", platform]
-        docker(*setup, image, "-c", "chown 10001:10001 /data && chmod 750 /data")
+        docker(*setup, image, "-c", "chown 99:100 /data && chmod 755 /data")
         origin = start()
+        check(docker("exec", container, "stat", "-c", "%u:%g", "/data").stdout.strip() == "0:0",
+              "Startup did not repair Unraid data directory ownership")
         status = docker("exec", container, "cat", "/proc/1/status").stdout
         uid = next(line for line in status.splitlines() if line.startswith("Uid:")).split()[1:]
         check(uid == ["0"] * 4, "Shelf PID 1 must run as root")
@@ -126,6 +128,8 @@ def run(image, platform):
         docker(*setup, image, "-c",
                "chown 10001:10001 /data /data/shelf.db && chmod 750 /data && chmod 600 /data/shelf.db")
         origin = start()
+        check(docker("exec", container, "stat", "-c", "%u:%g", "/data/shelf.db").stdout.strip() == "0:0",
+              "Startup did not repair legacy database ownership")
         csrf = request("/api/v1/auth/login", {"username": "smoke", "password": password})["csrf"]
         catalog = request("/api/v1/catalog")
         check(len(catalog["sites"]) == len(initial["sites"]) + 1, "Catalog lost data or seed duplicated after recreation")

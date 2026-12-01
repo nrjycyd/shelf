@@ -22,10 +22,11 @@ RUN apk add --no-cache ca-certificates && mkdir -p /data /app/web
 WORKDIR /app
 COPY --from=backend /out/shelf /usr/local/bin/shelf
 COPY --from=frontend /build/dist /app/web
+COPY --chmod=0755 docker/entrypoint.sh /usr/local/bin/shelf-entrypoint
 ENV SHELF_ADDR=:8080 SHELF_DATA_DIR=/data SHELF_WEB_DIR=/app/web
 USER 0:0
 EXPOSE 8080
 VOLUME ["/data"]
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 CMD ["/usr/local/bin/shelf", "healthcheck"]
-ENTRYPOINT ["/usr/local/bin/shelf"]
+ENTRYPOINT ["/usr/local/bin/shelf-entrypoint"]
 CMD ["serve"]

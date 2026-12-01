@@ -62,9 +62,9 @@ SHELF_PUBLIC_URL=https://shelf.example.com
 
 Compose 使用命名卷 `shelf-data` 挂载 `/data`，实际卷名通常含 Compose 项目前缀。数据库为 `/data/shelf.db`，WAL 辅助文件也在同一目录。数据卷应使用主机本地磁盘；不要将多个应用实例指向同一个 SQLite 数据库，也不要放在 SMB/NFS 网络共享中。
 
-容器默认以 root（UID/GID `0:0`）运行，通常无需手动修改数据目录属主。根文件系统只读，`/data` 可写。Compose 在 `cap_drop: ALL` 后仅添加 `DAC_OVERRIDE`，兼容旧 UID 10001 创建的数据文件，不递归修改挂载目录属主。只读挂载或存储端限制仍需由宿主机处理。
+容器默认以 root（UID/GID `0:0`）运行，通常无需手动修改数据目录属主。根文件系统只读，`/data` 可写。Compose 在 `cap_drop: ALL` 后添加 `CHOWN` 和 `DAC_OVERRIDE`。启动时自动将数据目录和现有 shelf.db/WAL/SHM/journal 文件的属主设为 root，并补齐属主读写权限；不递归处理其他文件，不更改 group/other 权限。拒绝数据库符号链接，并实际测试目录写入。只读挂载或存储端限制仍需由宿主机处理。
 
-Unraid 需要拉取包含本次修改的新镜像并重建容器。若 Extra Parameters 含 `--cap-drop ALL`，同时添加 `--cap-add DAC_OVERRIDE`；移除旧的 `--user 10001:10001` 覆盖（如有）。固定的旧 SHA 镜像不会自动获得此修改。
+Unraid 需要拉取包含本次修改的新镜像并重建容器。若 Extra Parameters 含 `--cap-drop ALL`，同时添加 `--cap-add CHOWN --cap-add DAC_OVERRIDE`；移除旧的 `--user 10001:10001` 覆盖（如有）。固定的旧 SHA 镜像不会自动获得此修改。
 
 `docker compose down` 保留命名卷；`docker compose down -v` 会删除数据卷，日常升级不要使用 `-v`。
 
@@ -219,3 +219,7 @@ python3 scripts/docker_smoke.py --image shelf:ci
 ```
 
 首次真实 Actions 运行前，本地静态检查不代表云端构建或容器验证已通过。
+
+### Unraid 模板
+
+仓库提供 `deploy/unraid/my-shelf.xml`，默认使用 `edge` 镜像和端口 6109，包含自动初始化所需能力及 USERNAME/PASSWORD 配置。导入后填写实际 Public URL 与自己的密码再应用。已有容器需一次性更新模板参数并重建，之后每次启动自动检查和修复目录，无需手动 stop/chown/chmod/start。只读挂载、网络文件系统的属主限制仍需在宿主机解决。健康检查和管理员/备份命令不执行目录初始化。

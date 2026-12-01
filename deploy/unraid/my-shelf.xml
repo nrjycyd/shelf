@@ -1,0 +1,20 @@
+<?xml version='1.0' encoding='utf-8'?>
+<Container version="2">
+  <Name>shelf</Name>
+  <Repository>ghcr.io/nrjycyd/shelf:edge</Repository>
+  <Registry>https://github.com/nrjycyd/shelf/pkgs/container/shelf</Registry>
+  <Network>bridge</Network>
+  <Shell>sh</Shell>
+  <Privileged>false</Privileged>
+  <Overview>拾页 Shelf，启动自动初始化数据目录，通过 USERNAME/PASSWORD 配置管理员。</Overview>
+  <Requires>填写自己的 12–72 字节密码；Public URL 必须与浏览器访问源一致。</Requires>
+  <WebUI>http://[IP]:[PORT:8080]/</WebUI>
+  <ExtraParams>--hostname=shelf --restart=unless-stopped --read-only --tmpfs /tmp:size=16m,mode=1777 --security-opt no-new-privileges:true --cap-drop ALL --cap-add CHOWN --cap-add DAC_OVERRIDE --stop-timeout 15 --log-opt max-size=10m --log-opt max-file=3</ExtraParams>
+  <Config Name="Web UI" Target="8080" Default="6109" Mode="tcp" Description="宿主机访问端口。" Type="Port" Display="always" Required="true" Mask="false">6109</Config>
+  <Config Name="Data" Target="/data" Default="/mnt/user/appdata/shelf" Mode="rw" Description="持久化 SQLite 数据；启动时自动修复目录及数据库权限。" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/shelf</Config>
+  <Config Name="Public URL" Target="SHELF_PUBLIC_URL" Default="http://10.0.0.6:6109" Mode="" Description="实际访问源，不带路径或末尾斜杠。更换域名或端口时同步修改。" Type="Variable" Display="always" Required="true" Mask="false">http://10.0.0.6:6109</Config>
+  <Config Name="Secure Cookie" Target="SHELF_COOKIE_SECURE" Default="false" Mode="" Description="当前使用 HTTP。HTTPS 公共地址会自动启用安全 Cookie。" Type="Variable" Display="always" Required="true" Mask="false">false</Config>
+  <Config Name="TZ" Target="TZ" Default="Asia/Shanghai" Mode="" Description="时区。" Type="Variable" Display="always" Required="true" Mask="false">Asia/Shanghai</Config>
+  <Config Default="admin" Target="USERNAME" Mode="" Display="always" Type="Variable" Name="USERNAME" Required="true" Description="管理员用户名。" Mask="false">admin</Config>
+  <Config Default="" Target="PASSWORD" Mode="" Display="always" Type="Variable" Name="PASSWORD" Required="true" Description="必填，12–72 字节，填写自己的密码。" Mask="true" />
+</Container>
