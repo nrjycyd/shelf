@@ -89,4 +89,4 @@ PR 任务仅有 contents:read，发布任务额外授予 packages:write。Action
 
 仓库 Actions 需要启用；首次 GHCR 发布需检查包可见性。工作流新增与实际执行通过是两件事，不把 actionlint、本地 Go 测试或交叉编译描述为真实云端容器验证。
 
-管理员可通过 SHELF_ADMIN_USERNAME / SHELF_ADMIN_PASSWORD 配置；仅 serve 启动同步，密码改变时撤销会话，相同密码保持会话。用户名变更新建账号，旧账号保留。两项同时留空跳过，部分配置报错。
+管理员可通过 USERNAME / PASSWORD 配置；仅 serve 启动同步，密码改变时撤销会话，相同密码保持会话。用户名变更新建账号，旧账号保留。两项同时留空跳过，部分配置报错。

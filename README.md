@@ -28,11 +28,11 @@ docker compose exec shelf shelf admin --username admin
 在 `.env` 中配置管理员账号与密码（密码 12–72 字节，无内置默认密码）：
 
 ```dotenv
-SHELF_ADMIN_USERNAME=admin
-SHELF_ADMIN_PASSWORD='请替换成自己的长密码'
+USERNAME=admin
+PASSWORD='请替换成自己的长密码'
 ```
 
-Compose 将变量传给容器；Unraid 可直接添加同名环境变量。首次启动自动创建账号；修改密码后执行 `docker compose up -d` 重建容器，会更新该账号密码并撤销旧会话。配置不变时重启保留会话。修改用户名会新建另一个管理员，原账号保留。两项都留空时跳过自动配置，可继续使用 `docker compose exec shelf shelf admin --username admin` 交互创建。只填写其中一项或密码长度不符时启动报错。`.env.example` 中的空密码需要填写后再启动。
+Compose 将变量传给容器；请在项目 `.env` 中明确填写 `USERNAME`，避免继承宿主机的同名变量。Unraid 可直接添加同名环境变量。首次启动自动创建账号；修改密码后执行 `docker compose up -d` 重建容器，会更新该账号密码并撤销旧会话。配置不变时重启保留会话。修改用户名会新建另一个管理员，原账号保留。两项都留空时跳过自动配置，可继续使用 `docker compose exec shelf shelf admin --username admin` 交互创建。只填写其中一项或密码长度不符时启动报错。`.env.example` 中的空密码需要填写后再启动。
 
 请勿将实际密码提交到 Git 或写入镜像。Docker 管理权限可以查看环境变量。若使用命令行重置密码，也应同步更新 Docker 配置，否则下次启动会恢复为配置中的密码。
 

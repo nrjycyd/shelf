@@ -55,7 +55,7 @@ def run(image, platform):
         args = ["run", "--detach", "--pull=never", "--name", container,
                 "--read-only", "--cap-drop=ALL", "--cap-add=DAC_OVERRIDE", "--security-opt=no-new-privileges:true",
                 "--tmpfs", "/tmp:rw,size=16m,mode=1777", "--mount", f"source={volume},target=/data",
-                "--env", "SHELF_ADMIN_USERNAME=smoke", "--env", "SHELF_ADMIN_PASSWORD=" + password,
+                "--env", "USERNAME=smoke", "--env", "PASSWORD=" + password,
                 "--publish", "127.0.0.1::8080", "--health-interval=2s", "--health-timeout=3s",
                 "--health-start-period=2s", "--health-retries=20"]
         if platform:

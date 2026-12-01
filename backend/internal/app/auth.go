@@ -182,10 +182,10 @@ func (s *Store) ConfigureAdmin(username, password string) error {
 	}
 	username = strings.TrimSpace(username)
 	if !textOK(username, 1, 40) || strings.ContainsAny(username, " \t\n\r") {
-		return fmt.Errorf("SHELF_ADMIN_USERNAME must be 1–40 characters without whitespace")
+		return fmt.Errorf("USERNAME must be 1–40 characters without whitespace")
 	}
 	if len(password) < 12 || len(password) > 72 {
-		return fmt.Errorf("SHELF_ADMIN_PASSWORD must be 12–72 bytes")
+		return fmt.Errorf("PASSWORD must be 12–72 bytes")
 	}
 	var hash string
 	err := s.DB.QueryRow("SELECT password_hash FROM users WHERE username=?", username).Scan(&hash)
