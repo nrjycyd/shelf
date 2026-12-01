@@ -53,7 +53,9 @@ SHELF_PUBLIC_URL=https://shelf.example.com
 
 Compose 使用命名卷 `shelf-data` 挂载 `/data`，实际卷名通常含 Compose 项目前缀。数据库为 `/data/shelf.db`，WAL 辅助文件也在同一目录。数据卷应使用主机本地磁盘；不要将多个应用实例指向同一个 SQLite 数据库，也不要放在 SMB/NFS 网络共享中。
 
-运行用户是 UID/GID `10001:10001`，默认命名卷首次创建时继承镜像中的目录权限。若自行改成宿主机目录挂载，需要先让 UID 10001 对该目录有读写权限。容器根文件系统只读，`/data` 可写。
+容器默认以 root（UID/GID `0:0`）运行，通常无需手动修改数据目录属主。根文件系统只读，`/data` 可写。Compose 在 `cap_drop: ALL` 后仅添加 `DAC_OVERRIDE`，兼容旧 UID 10001 创建的数据文件，不递归修改挂载目录属主。只读挂载或存储端限制仍需由宿主机处理。
+
+Unraid 需要拉取包含本次修改的新镜像并重建容器。若 Extra Parameters 含 `--cap-drop ALL`，同时添加 `--cap-add DAC_OVERRIDE`；移除旧的 `--user 10001:10001` 覆盖（如有）。固定的旧 SHA 镜像不会自动获得此修改。
 
 `docker compose down` 保留命名卷；`docker compose down -v` 会删除数据卷，日常升级不要使用 `-v`。
 
@@ -77,13 +79,13 @@ docker compose cp shelf:/data ./shelf-before-restore
 # 2. 把需要恢复的 Shelf 数据库备份放入卷。
 docker compose cp ./backup-before-upgrade.db shelf:/data/restore.db
 # 3. 使用维护容器替换数据库，清理旧 WAL 并恢复权限。
-docker compose run --rm --no-deps --user 0 --entrypoint sh shelf -c 'set -eu; test -f /data/restore.db; cp /data/restore.db /data/shelf.db; rm -f /data/shelf.db-wal /data/shelf.db-shm; chown 10001:10001 /data/shelf.db; chmod 600 /data/shelf.db'
+docker compose run --rm --no-deps --user 0 --entrypoint sh shelf -c 'set -eu; test -f /data/restore.db; cp /data/restore.db /data/shelf.db; rm -f /data/shelf.db-wal /data/shelf.db-shm; chown 0:0 /data/shelf.db; chmod 600 /data/shelf.db'
 # 4. 重置管理员密码并撤销恢复出来的会话，再启动服务。
 docker compose run --rm --no-deps shelf admin --username admin --reset
 docker compose up -d
 ```
 
-上述维护容器只在恢复时以 root 修正数据文件权限，正常服务始终以 UID 10001 运行。重置时使用实际管理员账号。如果有多个管理员，需要分别重置以撤销其恢复出的会话。确认恢复正常后，自行移走卷中的 `restore.db` 和过期备份。
+维护容器与正常服务均默认以 root 运行。重置时使用实际管理员账号。如果有多个管理员，需要分别重置以撤销其恢复出的会话。确认恢复正常后，自行移走卷中的 `restore.db` 和过期备份。
 
 忘记密码时也可运行：
 
@@ -172,7 +174,7 @@ go vet ./...
 
 工作流 `.github/workflows/docker.yml` 在 PR 中运行 Go 测试、静态检查、Compose 校验，以及 amd64 / arm64 原生构建和容器冒烟测试；PR 不登录镜像仓库，也不发布镜像。
 
-冒烟测试使用临时命名卷和随机端口，以 UID 10001、只读根文件系统启动真实容器，验证前台与管理端路由、管理员登录、图标上传、容器重建后数据持久化及数据库备份。完成或失败时清理本次创建的容器和卷。
+冒烟测试使用临时命名卷和随机端口，以 root、只读根文件系统和受限能力启动真实容器，覆盖旧 UID 10001 数据权限兼容性，验证前台与管理端路由、管理员登录、图标上传、容器重建后数据持久化及数据库备份。完成或失败时清理本次创建的容器和卷。
 
 两种架构都通过后，`main` 的 push 或版本标签 `v*.*.*` 会发布到 `ghcr.io/nrjycyd/shelf`。使用 Actions 自带的 `GITHUB_TOKEN`，不需要配置 Docker Hub 密钥：
 

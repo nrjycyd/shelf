@@ -53,7 +53,7 @@ def run(image, platform):
     def start():
         nonlocal created_container
         args = ["run", "--detach", "--pull=never", "--name", container,
-                "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges:true",
+                "--read-only", "--cap-drop=ALL", "--cap-add=DAC_OVERRIDE", "--security-opt=no-new-privileges:true",
                 "--tmpfs", "/tmp:rw,size=16m,mode=1777", "--mount", f"source={volume},target=/data",
                 "--publish", "127.0.0.1::8080", "--health-interval=2s", "--health-timeout=3s",
                 "--health-start-period=2s", "--health-retries=20"]
@@ -77,8 +77,15 @@ def run(image, platform):
     try:
         docker("volume", "create", volume)
         created_volume = True
+        setup = ["run", "--rm", "--pull=never", "--mount", f"source={volume},target=/data",
+                 "--user", "0:0", "--entrypoint", "sh"]
+        if platform:
+            setup += ["--platform", platform]
+        docker(*setup, image, "-c", "chown 10001:10001 /data && chmod 750 /data")
         origin = start()
-        check(docker("exec", container, "id", "-u").stdout.strip() == "10001", "Container must run as UID 10001")
+        status = docker("exec", container, "cat", "/proc/1/status").stdout
+        uid = next(line for line in status.splitlines() if line.startswith("Uid:")).split()[1:]
+        check(uid == ["0"] * 4, "Shelf PID 1 must run as root")
         client = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
         csrf = ""
 
@@ -116,6 +123,8 @@ def run(image, platform):
         docker("stop", "--time", "10", container)
         docker("rm", container)
         created_container = False
+        docker(*setup, image, "-c",
+               "chown 10001:10001 /data /data/shelf.db && chmod 750 /data && chmod 600 /data/shelf.db")
         origin = start()
         csrf = request("/api/v1/auth/login", {"username": "smoke", "password": password})["csrf"]
         catalog = request("/api/v1/catalog")
@@ -132,7 +141,7 @@ def run(image, platform):
                 check(database.execute("SELECT COUNT(*) FROM sites WHERE id=?", (site["id"],)).fetchone()[0] == 1, "Backup lost website")
                 stored = database.execute("SELECT content FROM icon_assets WHERE id=?", (hashlib.sha256(picture).hexdigest(),)).fetchone()
                 check(stored is not None and stored[0] == picture, "Backup lost uploaded icon")
-        print("PASS: non-root startup, frontend/admin routes, login, upload, container recreation, persistence and backup")
+        print("PASS: root startup, legacy UID 10001 data permissions, frontend/admin routes, login, upload, container recreation, persistence and backup")
     except Exception:
         if created_container:
             logs = docker("logs", "--tail", "100", container, check=False)
