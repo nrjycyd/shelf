@@ -1,6 +1,14 @@
 import { IconField } from "./IconField";
 import { useEffect, useMemo, useState } from "react";
 import {
+  flexRender,
+  getCoreRowModel,
+  getPaginationRowModel,
+  getSortedRowModel,
+  useReactTable,
+} from "@tanstack/react-table";
+import type { ColumnDef, SortingState } from "@tanstack/react-table";
+import {
   Plus,
   Search,
   ArrowUpRight,
@@ -8,19 +16,69 @@ import {
   ChevronRight,
   ArrowUp,
   ArrowDown,
+  ArrowUpDown,
   GripVertical,
   Pencil,
   Trash2,
   Check,
   Copy,
   Download,
+  Sparkles,
+  RefreshCw,
+  PanelLeftOpen,
+  Globe,
 } from "lucide-react";
-import { api, json } from "../lib/api";
+import { api, fetchSiteIcon, json } from "../lib/api";
 import type { Site } from "../lib/types";
 import { categoryPath } from "../lib/types";
 import { SiteMark } from "../lib/icons";
 import { Modal, FieldError } from "./Admin";
 import type { PageProps } from "./Admin";
+
+type Density = "compact" | "standard";
+
+function readDensity(): Density {
+  try {
+    return localStorage.getItem("shiyepages-admin-density") === "standard"
+      ? "standard"
+      : "compact";
+  } catch {
+    return "compact";
+  }
+}
+
+function siteHostname(rawUrl: string) {
+  try {
+    return new URL(rawUrl).hostname.replace(/^www\./, "");
+  } catch {
+    return rawUrl;
+  }
+}
+
+function iconSourceMeta(site: Site): {
+  label: string;
+  tone: "cached" | "auto" | "neutral";
+  rank: number;
+} {
+  const type = site.iconType || (site.icon ? "builtin" : "favicon");
+  if (type === "image") {
+    if ((site.iconValue || "").startsWith("/api/")) {
+      return { label: "本地缓存", tone: "cached", rank: 1 };
+    }
+    return { label: "图片链接", tone: "cached", rank: 2 };
+  }
+  if (type === "favicon") {
+    return { label: "自动回退", tone: "auto", rank: 3 };
+  }
+  if (type === "iconify") {
+    return { label: "图标库", tone: "neutral", rank: 4 };
+  }
+  if (type === "builtin") {
+    return { label: "内置图标", tone: "neutral", rank: 5 };
+  }
+  return { label: "文字徽章", tone: "neutral", rank: 6 };
+}
+
 export function CategoryOptions({ data }: { data: PageProps["data"] }) {
   return (
     <>
@@ -41,30 +99,50 @@ export function CategoryOptions({ data }: { data: PageProps["data"] }) {
     </>
   );
 }
+
 export function SitesPage({
   data,
   mutate,
   confirm,
   setDirty,
+  refresh,
+  loading,
+  dirty,
+  notify,
+  openMobileNav,
   edit,
 }: PageProps & { edit: (site: Site | "new") => void }) {
   const [query, setQuery] = useState(""),
     [category, setCategory] = useState(""),
     [status, setStatus] = useState(""),
     [selected, setSelected] = useState<string[]>([]),
-    [page, setPage] = useState(1),
+    [sorting, setSorting] = useState<SortingState>([]),
+    [pagination, setPagination] = useState({ pageIndex: 0, pageSize: 50 }),
+    [density, setDensity] = useState<Density>(readDensity),
     [busy, setBusy] = useState(false),
+    [togglingId, setTogglingId] = useState(""),
+    [copiedId, setCopiedId] = useState(""),
     [moveOpen, setMoveOpen] = useState(false),
     [moveTarget, setMoveTarget] = useState(""),
     [order, setOrder] = useState<Site[] | null>(null),
     [dragged, setDragged] = useState(""),
-    [importOpen, setImportOpen] = useState(false);
+    [importOpen, setImportOpen] = useState(false),
+    [cachingProgress, setCachingProgress] = useState("");
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("shiyepages-admin-density", density);
+    } catch {
+      /* ignore */
+    }
+  }, [density]);
+
   const filtered = useMemo(
     () =>
       data.sites.filter(
         (s) =>
           (!query ||
-            `${s.name} ${s.url} ${s.description}`
+            `${s.name} ${s.url} ${s.description} ${s.tag || ""}`
               .toLowerCase()
               .includes(query.toLowerCase())) &&
           (!category || s.categoryId === category) &&
@@ -72,22 +150,25 @@ export function SitesPage({
       ),
     [data.sites, query, category, status],
   );
-  const pages = Math.max(1, Math.ceil(filtered.length / 20)),
-    current = Math.min(page, pages),
-    shown = order || filtered.slice((current - 1) * 20, current * 20);
+
+  const tableData = order || filtered;
+
   useEffect(() => {
-    setPage(1);
+    setPagination((prev) => ({ ...prev, pageIndex: 0 }));
     setSelected([]);
   }, [query, category, status]);
+
   useEffect(() => {
     setSelected((v) => v.filter((id) => data.sites.some((s) => s.id === id)));
   }, [data.sites]);
+
   useEffect(() => {
     if (order) setDirty(true);
     return () => {
       if (order) setDirty(false);
     };
   }, [order, setDirty]);
+
   const batch = async (action: string, items: Site[], target = "") => {
     setBusy(true);
     try {
@@ -121,7 +202,95 @@ export function SitesPage({
       setBusy(false);
     }
   };
+
+  const toggleInlineStatus = async (site: Site) => {
+    if (busy || order || togglingId) return;
+    const nextStatus: Site["status"] =
+      site.status === "published" ? "draft" : "published";
+    setTogglingId(site.id);
+    try {
+      await mutate(
+        () =>
+          api(
+            "/admin/sites/" + site.id,
+            json("PUT", { ...site, status: nextStatus }),
+          ),
+        nextStatus === "published"
+          ? `“${site.name}”已发布`
+          : `“${site.name}”已转为草稿`,
+      );
+    } finally {
+      setTogglingId("");
+    }
+  };
+
+  const copySiteUrl = (site: Site) => {
+    if (navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(site.url);
+    }
+    setCopiedId(site.id);
+    notify(`已复制 ${siteHostname(site.url)}`);
+    window.setTimeout(() => {
+      setCopiedId((curr) => (curr === site.id ? "" : curr));
+    }, 1500);
+  };
+
   const legacy = legacyCandidates(data);
+  const uncachedIcons = useMemo(
+    () => data.sites.filter((s) => (s.iconType || "favicon") === "favicon"),
+    [data.sites],
+  );
+  const publishedCount = useMemo(
+    () => data.sites.filter((s) => s.status === "published").length,
+    [data.sites],
+  );
+  const draftCount = data.sites.length - publishedCount;
+
+  const batchCacheIcons = async () => {
+    const queue = [...uncachedIcons];
+    if (!queue.length) return;
+    setBusy(true);
+    let done = 0;
+    let cached = 0;
+    let skipped = 0;
+    setCachingProgress(`抓取 0/${queue.length}…`);
+    try {
+      const worker = async () => {
+        while (queue.length) {
+          const site = queue.shift();
+          if (!site) break;
+          try {
+            const fetched = await fetchSiteIcon(site.url);
+            await api(
+              "/admin/sites/" + site.id,
+              json("PUT", {
+                ...site,
+                iconType: "image",
+                iconValue: fetched.url,
+              }),
+            );
+            cached++;
+          } catch {
+            skipped++;
+          } finally {
+            done++;
+            setCachingProgress(`抓取 ${done}/${uncachedIcons.length}…`);
+          }
+        }
+      };
+      await Promise.all(Array.from({ length: 4 }, worker));
+      await mutate(
+        async () => {},
+        skipped > 0
+          ? `已缓存 ${cached} 个高清图标，${skipped} 个保留自动回退`
+          : `已成功缓存全部 ${cached} 个高清图标`,
+      );
+    } finally {
+      setCachingProgress("");
+      setBusy(false);
+    }
+  };
+
   const chosen = data.sites.filter((s) => selected.includes(s.id));
   const remove = (items: Site[]) =>
     confirm({
@@ -136,335 +305,693 @@ export function SitesPage({
         await batch("delete", items);
       },
     });
+
   const moveOrder = (from: number, to: number) => {
     if (!order || to < 0 || to >= order.length) return;
     const next = [...order];
     next.splice(to, 0, next.splice(from, 1)[0]);
     setOrder(next);
   };
+
+  const columns = useMemo<ColumnDef<Site>[]>(
+    () => [
+      {
+        id: "select",
+        enableSorting: false,
+        header: ({ table }) => {
+          if (order) return null;
+          const pageRows = table.getRowModel().rows;
+          const allChecked =
+            pageRows.length > 0 &&
+            pageRows.every((r) => selected.includes(r.original.id));
+          return (
+            <input
+              type="checkbox"
+              aria-label="选择当前页全部网站"
+              checked={allChecked}
+              onChange={(e) =>
+                setSelected(
+                  e.target.checked ? pageRows.map((r) => r.original.id) : [],
+                )
+              }
+            />
+          );
+        },
+        cell: ({ row }) => {
+          const site = row.original;
+          if (order) {
+            return <GripVertical size={15} className="admin-grip" />;
+          }
+          return (
+            <input
+              type="checkbox"
+              aria-label={"选择 " + site.name}
+              checked={selected.includes(site.id)}
+              onChange={(e) =>
+                setSelected((v) =>
+                  e.target.checked
+                    ? [...v, site.id]
+                    : v.filter((id) => id !== site.id),
+                )
+              }
+            />
+          );
+        },
+      },
+      {
+        id: "name",
+        accessorKey: "name",
+        header: "网站",
+        cell: ({ row }) => {
+          const site = row.original;
+          return (
+            <div className="admin-site-cell">
+              <SiteMark site={site} />
+              <div className="admin-site-text">
+                <div className="admin-site-title">
+                  <strong title={site.name}>{site.name}</strong>
+                  {site.tag && (
+                    <span className="admin-site-tag">{site.tag}</span>
+                  )}
+                  <a
+                    href={site.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="admin-site-ext"
+                    aria-label={"打开 " + site.name}
+                    title={site.url}
+                  >
+                    <ArrowUpRight size={12.5} />
+                  </a>
+                </div>
+                <span className="admin-site-desc" title={site.description}>
+                  {site.description}
+                </span>
+              </div>
+            </div>
+          );
+        },
+      },
+      {
+        id: "domain",
+        accessorFn: (site) => siteHostname(site.url),
+        header: "域名",
+        cell: ({ row }) => {
+          const site = row.original;
+          const host = siteHostname(site.url);
+          const isCopied = copiedId === site.id;
+          return (
+            <span className="admin-domain-cell">
+              <span title={site.url}>{host}</span>
+              <button
+                type="button"
+                className={"admin-copy-inline " + (isCopied ? "copied" : "")}
+                aria-label={"复制 " + site.name + " 网址"}
+                title="复制网址"
+                onClick={() => copySiteUrl(site)}
+              >
+                {isCopied ? <Check size={12} /> : <Copy size={12} />}
+              </button>
+            </span>
+          );
+        },
+      },
+      {
+        id: "category",
+        accessorFn: (site) => categoryPath(data.categories, site.categoryId),
+        header: "分类",
+        cell: ({ row }) => {
+          const path = categoryPath(data.categories, row.original.categoryId);
+          const parts = path.split(" / ");
+          return (
+            <span className="admin-cat-pill" title={path}>
+              {parts[0]}
+              {parts[1] && <span>/ {parts[1]}</span>}
+            </span>
+          );
+        },
+      },
+      {
+        id: "iconSource",
+        accessorFn: (site) => iconSourceMeta(site).rank,
+        header: "图标",
+        cell: ({ row }) => {
+          const meta = iconSourceMeta(row.original);
+          return (
+            <span className={"admin-src-badge " + meta.tone}>{meta.label}</span>
+          );
+        },
+      },
+      {
+        id: "status",
+        accessorKey: "status",
+        header: "状态",
+        cell: ({ row }) => {
+          const site = row.original;
+          const isPublished = site.status === "published";
+          return (
+            <button
+              type="button"
+              className={"admin-status " + site.status}
+              disabled={busy || !!order || togglingId === site.id}
+              title={isPublished ? "点击转为草稿" : "点击发布到前台"}
+              onClick={() => void toggleInlineStatus(site)}
+            >
+              <span />
+              {togglingId === site.id
+                ? "切换中…"
+                : isPublished
+                  ? "已发布"
+                  : "草稿"}
+            </button>
+          );
+        },
+      },
+      {
+        id: "actions",
+        enableSorting: false,
+        header: "操作",
+        cell: ({ row }) => {
+          const site = row.original;
+          const idx = row.index;
+          return (
+            <div className="admin-row-actions">
+              {order ? (
+                <>
+                  <button
+                    type="button"
+                    className="admin-icon-button"
+                    disabled={idx === 0 || busy}
+                    aria-label={"上移 " + site.name}
+                    onClick={() => moveOrder(idx, idx - 1)}
+                  >
+                    <ArrowUp size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    className="admin-icon-button"
+                    disabled={idx === order.length - 1 || busy}
+                    aria-label={"下移 " + site.name}
+                    onClick={() => moveOrder(idx, idx + 1)}
+                  >
+                    <ArrowDown size={15} />
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="admin-icon-button"
+                    aria-label={"编辑 " + site.name}
+                    title="编辑"
+                    onClick={() => edit(site)}
+                  >
+                    <Pencil size={14.5} />
+                  </button>
+                  <button
+                    type="button"
+                    className="admin-icon-button admin-danger-text"
+                    disabled={busy}
+                    aria-label={"删除 " + site.name}
+                    title="删除"
+                    onClick={() => remove([site])}
+                  >
+                    <Trash2 size={14.5} />
+                  </button>
+                </>
+              )}
+            </div>
+          );
+        },
+      },
+    ],
+    [data.categories, selected, order, busy, togglingId, copiedId],
+  );
+
+  const table = useReactTable({
+    data: tableData,
+    columns,
+    state: {
+      sorting: order ? [] : sorting,
+      pagination: order
+        ? { pageIndex: 0, pageSize: Math.max(tableData.length, 1) }
+        : pagination,
+    },
+    onSortingChange: setSorting,
+    onPaginationChange: setPagination,
+    getCoreRowModel: getCoreRowModel(),
+    getSortedRowModel: getSortedRowModel(),
+    getPaginationRowModel: getPaginationRowModel(),
+    enableSorting: !order,
+  });
+
+  const rows = table.getRowModel().rows;
+  const totalFiltered = tableData.length;
+  const startRow =
+    totalFiltered === 0 ? 0 : pagination.pageIndex * pagination.pageSize + 1;
+  const endRow = Math.min(
+    (pagination.pageIndex + 1) * pagination.pageSize,
+    totalFiltered,
+  );
+  const pageCount = Math.max(1, table.getPageCount());
+
+  const colClass: Record<string, string> = {
+    select: "admin-col-check",
+    name: "admin-col-site",
+    domain: "admin-col-domain",
+    category: "admin-col-cat",
+    iconSource: "admin-col-icon",
+    status: "admin-col-status",
+    actions: "admin-col-actions",
+  };
+
   return (
     <>
-      <div className="admin-toolbar">
-        <div className="admin-search">
-          <Search size={17} />
-          <input
-            aria-label="搜索网站"
-            placeholder="搜索名称、网址或简介"
-            value={query}
-            disabled={!!order}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-        </div>
-        <select
-          aria-label="筛选分类"
-          value={category}
-          disabled={!!order}
-          onChange={(e) => setCategory(e.target.value)}
-        >
-          <option value="">全部分类</option>
-          <CategoryOptions data={data} />
-        </select>
-        <select
-          aria-label="筛选发布状态"
-          value={status}
-          disabled={!!order}
-          onChange={(e) => setStatus(e.target.value)}
-        >
-          <option value="">全部状态</option>
-          <option value="published">已发布</option>
-          <option value="draft">草稿</option>
-        </select>
-        <button
-          className="admin-button admin-add"
-          disabled={!!order}
-          onClick={() => edit("new")}
-        >
-          <Plus size={17} />
-          添加网站
-        </button>
-      </div>
-      <div className="admin-list-meta">
-        <span>
-          共 {filtered.length} 个网站
-          {selected.length > 0 && `，已选 ${selected.length} 个`}
-        </span>
-        {order ? (
-          <div>
-            <button
-              className="admin-button secondary small"
-              disabled={busy}
-              onClick={() => setOrder(null)}
-            >
-              取消排序
-            </button>
-            <button
-              className="admin-button small"
-              disabled={busy}
-              onClick={() => void batch("reorder", order, category)}
-            >
-              {busy ? "保存中…" : "保存排序"}
-            </button>
+      <header className="admin-ws-header">
+        <div className="admin-ws-title">
+          <button
+            type="button"
+            className="admin-icon-button admin-mobile-trigger"
+            aria-label="打开导航"
+            onClick={openMobileNav}
+          >
+            <PanelLeftOpen size={17} />
+          </button>
+          <span className="admin-ws-icon" aria-hidden="true">
+            <Globe size={15} />
+          </span>
+          <h1>网站管理</h1>
+          <div className="admin-kpi-pills">
+            <span className="admin-kpi-pill">
+              共 <b>{data.sites.length}</b>
+            </span>
+            <span className="admin-kpi-pill ok">
+              已发布 <b>{publishedCount}</b>
+            </span>
+            <span className="admin-kpi-pill">
+              草稿 <b>{draftCount}</b>
+            </span>
+            {uncachedIcons.length > 0 && (
+              <span className="admin-kpi-pill warn">
+                待缓存图标 <b>{uncachedIcons.length}</b>
+              </span>
+            )}
           </div>
-        ) : (
-          <div>
-            {legacy.length > 0 && (
+        </div>
+
+        <div className="admin-ws-actions">
+          {uncachedIcons.length > 0 && !order && (
+            <button
+              type="button"
+              className="admin-button secondary"
+              disabled={busy || !!cachingProgress}
+              onClick={() =>
+                confirm({
+                  title: `批量缓存 ${uncachedIcons.length} 个网站高清图标？`,
+                  description:
+                    "服务端将安全抓取各站点的高清图标并存入本地 SQLite，抓取失败的站点会自动保留浏览器回退方案。",
+                  label: "开始抓取",
+                  action: batchCacheIcons,
+                })
+              }
+            >
+              <Sparkles size={14} />
+              {cachingProgress || `批量缓存图标 (${uncachedIcons.length})`}
+            </button>
+          )}
+          {legacy.length > 0 && !order && (
+            <button
+              type="button"
+              className="admin-button secondary"
+              onClick={() => setImportOpen(true)}
+            >
+              <Download size={14} />
+              导入旧网站 ({legacy.length})
+            </button>
+          )}
+          <button
+            type="button"
+            className="admin-icon-button outlined"
+            disabled={loading || dirty}
+            aria-label="刷新数据"
+            title="刷新数据"
+            onClick={refresh}
+          >
+            <RefreshCw size={14.5} className={loading ? "admin-spin" : ""} />
+          </button>
+          <button
+            type="button"
+            className="admin-button"
+            disabled={!!order}
+            onClick={() => edit("new")}
+          >
+            <Plus size={15} />
+            添加网站
+          </button>
+        </div>
+      </header>
+
+      <section
+        className={
+          "admin-table-card " +
+          (density === "standard" ? "admin-density-standard" : "")
+        }
+      >
+        <div className="admin-table-toolbar">
+          <div className="admin-search">
+            <Search size={14.5} />
+            <input
+              aria-label="搜索网站"
+              placeholder="搜索名称、域名、标签或简介…"
+              value={query}
+              disabled={!!order}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </div>
+
+          <select
+            className="admin-select-compact"
+            aria-label="筛选分类"
+            value={category}
+            disabled={!!order}
+            onChange={(e) => setCategory(e.target.value)}
+          >
+            <option value="">全部分类</option>
+            <CategoryOptions data={data} />
+          </select>
+
+          <div
+            className="admin-seg-filter"
+            role="group"
+            aria-label="筛选发布状态"
+          >
+            {[
+              { value: "", label: "全部" },
+              { value: "published", label: "已发布" },
+              { value: "draft", label: "草稿" },
+            ].map((opt) => (
               <button
-                className="admin-text-button"
-                onClick={() => setImportOpen(true)}
+                key={opt.value}
+                type="button"
+                disabled={!!order}
+                className={status === opt.value ? "active" : ""}
+                onClick={() => setStatus(opt.value)}
               >
-                <Download size={14} />
-                导入本机旧网站（{legacy.length}）
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="admin-toolbar-right">
+            <div className="admin-seg-filter" role="group" aria-label="行密度">
+              <button
+                type="button"
+                className={density === "compact" ? "active" : ""}
+                onClick={() => setDensity("compact")}
+              >
+                紧凑
+              </button>
+              <button
+                type="button"
+                className={density === "standard" ? "active" : ""}
+                onClick={() => setDensity("standard")}
+              >
+                标准
+              </button>
+            </div>
+
+            {!order && (
+              <button
+                type="button"
+                className="admin-button ghost small"
+                disabled={
+                  !category || !!query || !!status || filtered.length < 2
+                }
+                title={
+                  category
+                    ? "拖拽调整当前分类下的网站排序"
+                    : "请先在左侧选择单一分类后再排序"
+                }
+                onClick={() => {
+                  setSelected([]);
+                  setSorting([]);
+                  setOrder([...filtered]);
+                }}
+              >
+                <ArrowUpDown size={13.5} />
+                分类排序
               </button>
             )}
+          </div>
+        </div>
+
+        {order && (
+          <div className="admin-order-banner">
+            <span>拖动行或点击上下箭头调整分类内顺序，完成后点击保存。</span>
+            <div>
+              <button
+                type="button"
+                className="admin-button secondary small"
+                disabled={busy}
+                onClick={() => setOrder(null)}
+              >
+                取消排序
+              </button>
+              <button
+                type="button"
+                className="admin-button small"
+                disabled={busy}
+                onClick={() => void batch("reorder", order, category)}
+              >
+                {busy ? "保存中…" : "保存排序"}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {selected.length > 0 && !order && (
+          <div className="admin-bulk-bar">
+            <strong>已选 {selected.length} 项</strong>
             <button
-              className="admin-text-button"
-              disabled={!category || !!query || !!status || filtered.length < 2}
+              type="button"
+              className="admin-bulk-btn"
+              disabled={busy}
+              onClick={() => void batch("published", chosen)}
+            >
+              批量发布
+            </button>
+            <button
+              type="button"
+              className="admin-bulk-btn"
+              disabled={busy}
+              onClick={() => void batch("draft", chosen)}
+            >
+              转为草稿
+            </button>
+            <button
+              type="button"
+              className="admin-bulk-btn"
+              disabled={busy}
               onClick={() => {
-                setSelected([]);
-                setOrder([...filtered]);
+                setMoveTarget("");
+                setMoveOpen(true);
               }}
             >
-              调整分类内顺序
+              移动分类
+            </button>
+            <button
+              type="button"
+              className="admin-bulk-btn admin-danger-text"
+              disabled={busy}
+              onClick={() => remove(chosen)}
+            >
+              批量删除
+            </button>
+            <button
+              type="button"
+              className="admin-button ghost small admin-bulk-cancel"
+              disabled={busy}
+              onClick={() => setSelected([])}
+            >
+              取消选择
             </button>
           </div>
         )}
-      </div>
-      {order && (
-        <div className="admin-info">
-          拖动网站或使用上下箭头调整顺序，完成后保存。
-        </div>
-      )}
-      {selected.length > 0 && !order && (
-        <div className="admin-bulk">
-          <span>{selected.length} 项已选</span>
-          <button
-            disabled={busy}
-            onClick={() => void batch("published", chosen)}
-          >
-            发布
-          </button>
-          <button disabled={busy} onClick={() => void batch("draft", chosen)}>
-            转为草稿
-          </button>
-          <button
-            disabled={busy}
-            onClick={() => {
-              setMoveTarget("");
-              setMoveOpen(true);
-            }}
-          >
-            移动分类
-          </button>
-          <button
-            disabled={busy}
-            className="admin-danger-text"
-            onClick={() => remove(chosen)}
-          >
-            删除
-          </button>
-          <button disabled={busy} onClick={() => setSelected([])}>
-            取消选择
-          </button>
-        </div>
-      )}
-      <div className="admin-table-wrap">
-        <table className="admin-sites-table">
-          <thead>
-            <tr>
-              <th className="admin-checkbox-cell">
-                {!order && (
-                  <input
-                    type="checkbox"
-                    aria-label="选择当前页全部网站"
-                    checked={
-                      shown.length > 0 &&
-                      shown.every((s) => selected.includes(s.id))
-                    }
-                    onChange={(e) =>
-                      setSelected(
-                        e.target.checked ? shown.map((s) => s.id) : [],
-                      )
-                    }
-                  />
-                )}
-              </th>
-              <th>网站</th>
-              <th>分类</th>
-              <th>状态</th>
-              <th className="admin-row-actions-heading">操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            {shown.map((site, index) => (
-              <tr
-                key={site.id}
-                draggable={!!order && !busy}
-                onDragStart={() => setDragged(site.id)}
-                onDragOver={(e) => {
-                  if (order) e.preventDefault();
-                }}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  if (order)
-                    moveOrder(
-                      order.findIndex((s) => s.id === dragged),
-                      index,
+
+        <div className="admin-table-scroll">
+          <table className="admin-data-table">
+            <thead>
+              {table.getHeaderGroups().map((headerGroup) => (
+                <tr key={headerGroup.id}>
+                  {headerGroup.headers.map((header) => {
+                    const canSort = header.column.getCanSort();
+                    const sortDir = header.column.getIsSorted();
+                    return (
+                      <th
+                        key={header.id}
+                        className={colClass[header.column.id] || ""}
+                      >
+                        {header.isPlaceholder ? null : canSort ? (
+                          <button
+                            type="button"
+                            className="admin-th-sort"
+                            onClick={header.column.getToggleSortingHandler()}
+                          >
+                            {flexRender(
+                              header.column.columnDef.header,
+                              header.getContext(),
+                            )}
+                            {sortDir === "asc" ? (
+                              <ArrowUp
+                                size={12}
+                                className="admin-sort-icon active"
+                              />
+                            ) : sortDir === "desc" ? (
+                              <ArrowDown
+                                size={12}
+                                className="admin-sort-icon active"
+                              />
+                            ) : (
+                              <ArrowUpDown
+                                size={12}
+                                className="admin-sort-icon"
+                              />
+                            )}
+                          </button>
+                        ) : (
+                          flexRender(
+                            header.column.columnDef.header,
+                            header.getContext(),
+                          )
+                        )}
+                      </th>
                     );
+                  })}
+                </tr>
+              ))}
+            </thead>
+            <tbody>
+              {rows.map((row) => {
+                const site = row.original;
+                const isSelected = selected.includes(site.id);
+                return (
+                  <tr
+                    key={site.id}
+                    className={isSelected ? "is-selected" : ""}
+                    draggable={!!order && !busy}
+                    onDragStart={() => setDragged(site.id)}
+                    onDragOver={(e) => {
+                      if (order) e.preventDefault();
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      if (order)
+                        moveOrder(
+                          order.findIndex((s) => s.id === dragged),
+                          row.index,
+                        );
+                    }}
+                  >
+                    {row.getVisibleCells().map((cell) => (
+                      <td
+                        key={cell.id}
+                        className={colClass[cell.column.id] || ""}
+                      >
+                        {flexRender(
+                          cell.column.columnDef.cell,
+                          cell.getContext(),
+                        )}
+                      </td>
+                    ))}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+
+          {rows.length === 0 && (
+            <div className="admin-empty">
+              <Search size={24} strokeWidth={1.5} />
+              <strong>
+                {query || category || status
+                  ? "没有匹配的网站"
+                  : "目录还没有网站"}
+              </strong>
+              <p>
+                {query || category || status
+                  ? "试试其他关键词或清除筛选条件。"
+                  : "添加第一个网站，开始整理你的导航。"}
+              </p>
+              <button
+                type="button"
+                className="admin-button secondary small"
+                onClick={() => {
+                  if (query || category || status) {
+                    setQuery("");
+                    setCategory("");
+                    setStatus("");
+                  } else edit("new");
                 }}
               >
-                <td className="admin-checkbox-cell">
-                  {order ? (
-                    <GripVertical size={16} />
-                  ) : (
-                    <input
-                      type="checkbox"
-                      aria-label={"选择 " + site.name}
-                      checked={selected.includes(site.id)}
-                      onChange={(e) =>
-                        setSelected((v) =>
-                          e.target.checked
-                            ? [...v, site.id]
-                            : v.filter((id) => id !== site.id),
-                        )
-                      }
-                    />
-                  )}
-                </td>
-                <td>
-                  <div className="admin-site-summary">
-                    <SiteMark site={site} />
-                    <div>
-                      <strong>
-                        {site.name}
-                        <a
-                          href={site.url}
-                          target="_blank"
-                          rel="noreferrer"
-                          aria-label={"打开 " + site.name}
-                        >
-                          <ArrowUpRight size={13} />
-                        </a>
-                      </strong>
-                      <span title={site.description}>{site.description}</span>
-                      <small>{site.url}</small>
-                    </div>
-                  </div>
-                </td>
-                <td className="admin-category-cell">
-                  {categoryPath(data.categories, site.categoryId)}
-                </td>
-                <td>
-                  <span className={"admin-status " + site.status}>
-                    <span />
-                    {site.status === "published" ? "已发布" : "草稿"}
-                  </span>
-                </td>
-                <td>
-                  <div className="admin-row-actions">
-                    {order ? (
-                      <>
-                        <button
-                          className="admin-icon-button"
-                          disabled={index === 0 || busy}
-                          aria-label={"上移 " + site.name}
-                          onClick={() => moveOrder(index, index - 1)}
-                        >
-                          <ArrowUp size={16} />
-                        </button>
-                        <button
-                          className="admin-icon-button"
-                          disabled={index === shown.length - 1 || busy}
-                          aria-label={"下移 " + site.name}
-                          onClick={() => moveOrder(index, index + 1)}
-                        >
-                          <ArrowDown size={16} />
-                        </button>
-                      </>
-                    ) : (
-                      <>
-                        <button
-                          className="admin-icon-button"
-                          aria-label={"编辑 " + site.name}
-                          onClick={() => edit(site)}
-                        >
-                          <Pencil size={16} />
-                        </button>
-                        <button
-                          className="admin-icon-button admin-danger-text"
-                          disabled={busy}
-                          aria-label={"删除 " + site.name}
-                          onClick={() => remove([site])}
-                        >
-                          <Trash2 size={16} />
-                        </button>
-                      </>
-                    )}
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {shown.length === 0 && (
-          <div className="admin-empty">
-            <GlobeEmpty />
-            <strong>
-              {query || category || status
-                ? "没有匹配的网站"
-                : "目录还没有网站"}
-            </strong>
-            <p>
-              {query || category || status
-                ? "试试其他关键词或清除筛选条件。"
-                : "添加第一个网站，开始整理你的导航。"}
-            </p>
-            <button
-              className="admin-button secondary"
-              onClick={() => {
-                if (query || category || status) {
-                  setQuery("");
-                  setCategory("");
-                  setStatus("");
-                } else edit("new");
-              }}
-            >
-              {query || category || status ? "清除筛选" : "添加网站"}
-            </button>
+                {query || category || status ? "清除筛选" : "添加网站"}
+              </button>
+            </div>
+          )}
+        </div>
+
+        {!order && (
+          <div className="admin-table-footer">
+            <span>
+              显示第 {startRow}–{endRow} 条，共 {totalFiltered} 条记录
+            </span>
+            <div className="admin-pager">
+              <span>每页</span>
+              <select
+                aria-label="每页显示条数"
+                value={pagination.pageSize}
+                onChange={(e) => {
+                  table.setPageSize(Number(e.target.value));
+                  setSelected([]);
+                }}
+              >
+                <option value={20}>20 条</option>
+                <option value={50}>50 条</option>
+                <option value={100}>100 条</option>
+              </select>
+              <button
+                type="button"
+                className="admin-pager-btn"
+                aria-label="上一页"
+                disabled={!table.getCanPreviousPage()}
+                onClick={() => {
+                  table.previousPage();
+                  setSelected([]);
+                }}
+              >
+                <ChevronLeft size={14} />
+                上一页
+              </button>
+              <span>
+                {pagination.pageIndex + 1} / {pageCount}
+              </span>
+              <button
+                type="button"
+                className="admin-pager-btn"
+                aria-label="下一页"
+                disabled={!table.getCanNextPage()}
+                onClick={() => {
+                  table.nextPage();
+                  setSelected([]);
+                }}
+              >
+                下一页
+                <ChevronRight size={14} />
+              </button>
+            </div>
           </div>
         )}
-      </div>
-      {!order && (
-        <div className="admin-pagination">
-          <span>每页 20 条</span>
-          <div>
-            <button
-              className="admin-icon-button"
-              aria-label="上一页"
-              disabled={current === 1}
-              onClick={() => {
-                setPage(current - 1);
-                setSelected([]);
-              }}
-            >
-              <ChevronLeft size={17} />
-            </button>
-            <span>
-              {current} / {pages}
-            </span>
-            <button
-              className="admin-icon-button"
-              aria-label="下一页"
-              disabled={current === pages}
-              onClick={() => {
-                setPage(current + 1);
-                setSelected([]);
-              }}
-            >
-              <ChevronRight size={17} />
-            </button>
-          </div>
-        </div>
-      )}
+      </section>
+
       {importOpen && (
         <LegacyImport
           data={data}
@@ -472,10 +999,16 @@ export function SitesPage({
           confirm={confirm}
           setDirty={setDirty}
           issue={null}
+          refresh={refresh}
+          loading={loading}
+          dirty={dirty}
+          notify={notify}
+          openMobileNav={openMobileNav}
           sites={legacy}
           close={() => setImportOpen(false)}
         />
       )}
+
       <Modal
         open={moveOpen}
         onClose={() => {
@@ -498,6 +1031,7 @@ export function SitesPage({
         </div>
         <div className="admin-modal-actions">
           <button
+            type="button"
             className="admin-button secondary"
             disabled={busy}
             onClick={() => setMoveOpen(false)}
@@ -505,6 +1039,7 @@ export function SitesPage({
             取消
           </button>
           <button
+            type="button"
             className="admin-button"
             disabled={!moveTarget || busy}
             onClick={() => void batch("move", chosen, moveTarget)}
@@ -516,9 +1051,7 @@ export function SitesPage({
     </>
   );
 }
-function GlobeEmpty() {
-  return <Search size={27} strokeWidth={1.4} />;
-}
+
 const blank = (data: PageProps["data"]): Site => ({
   id: "",
   name: "",
@@ -528,13 +1061,14 @@ const blank = (data: PageProps["data"]): Site => ({
   color: "#5776cf",
   symbol: "",
   icon: "",
-  iconType: "text",
+  iconType: "favicon",
   iconValue: "",
   tag: "",
   sortOrder: 0,
   status: "draft",
   version: 0,
 });
+
 export function SiteEditor({
   value,
   data,
@@ -555,6 +1089,7 @@ export function SiteEditor({
     [busy, setBusy] = useState(false),
     [uploading, setUploading] = useState(false),
     [iconFailed, setIconFailed] = useState(false);
+
   useEffect(
     () => setIconFailed(false),
     [form.iconType, form.iconValue, form.url],
@@ -563,6 +1098,7 @@ export function SiteEditor({
     setDirty(JSON.stringify(form) !== JSON.stringify(initial));
     return () => setDirty(false);
   }, [form, initial, setDirty]);
+
   const change = <K extends keyof Site>(key: K, v: Site[K]) =>
     setForm({ ...form, [key]: v });
   const duplicate = data.sites.find(
@@ -570,6 +1106,7 @@ export function SiteEditor({
       s.id !== form.id &&
       s.url.replace(/\/$/, "") === form.url.trim().replace(/\/$/, ""),
   );
+
   const save = async (status: Site["status"]) => {
     setBusy(true);
     try {
@@ -592,6 +1129,7 @@ export function SiteEditor({
       setBusy(false);
     }
   };
+
   return (
     <Modal
       open
@@ -756,7 +1294,7 @@ export function SiteEditor({
                 disabled={busy || uploading || !!duplicate}
                 data-status="draft"
               >
-                <Check size={15} />
+                <Check size={14} />
                 保存草稿
               </button>
             )}
@@ -788,6 +1326,7 @@ function canonical(raw: string) {
     return raw.trim();
   }
 }
+
 function legacyCandidates(data: PageProps["data"]): Site[] {
   try {
     const raw: unknown = JSON.parse(
@@ -835,6 +1374,7 @@ function legacyCandidates(data: PageProps["data"]): Site[] {
     return [];
   }
 }
+
 function LegacyImport({
   sites,
   data,

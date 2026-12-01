@@ -3,6 +3,8 @@ export type Category = {
   parentId: string;
   name: string;
   icon: string;
+  iconType?: "builtin" | "image" | "iconify";
+  iconValue?: string;
   sortOrder: number;
   enabled: boolean;
   version: number;
@@ -23,10 +25,45 @@ export type Site = {
   status: "draft" | "published";
   version: number;
 };
+export type HeaderWidgetSlot = "left" | "center" | "right";
+export type WeatherLocationMode = "ip" | "city";
+export type WeatherWidgetConfig = {
+  enabled: boolean;
+  slot: HeaderWidgetSlot;
+  mode: WeatherLocationMode;
+  city: string;
+};
+export type HeaderWidgets = {
+  weather: WeatherWidgetConfig;
+};
+export const defaultHeaderWidgets: HeaderWidgets = {
+  weather: {
+    enabled: true,
+    slot: "left",
+    mode: "ip",
+    city: "",
+  },
+};
+export function resolveHeaderWidgets(raw?: HeaderWidgets): HeaderWidgets {
+  const w = raw?.weather;
+  const slot: HeaderWidgetSlot =
+    w?.slot === "center" || w?.slot === "right" ? w.slot : "left";
+  const mode: WeatherLocationMode = w?.mode === "city" ? "city" : "ip";
+  return {
+    weather: {
+      enabled: w ? Boolean(w.enabled) : true,
+      slot,
+      mode,
+      city: (w?.city || "").trim(),
+    },
+  };
+}
 export type Settings = {
   name: string;
   description: string;
   footer: string;
+  logo?: string;
+  widgets?: HeaderWidgets;
   version: number;
 };
 export type Catalog = {
@@ -42,6 +79,8 @@ export const emptyCatalog: Catalog = {
     name: "拾页",
     description: "个人搜索工作台",
     footer: "收好每一份灵感",
+    logo: "",
+    widgets: defaultHeaderWidgets,
     version: 1,
   },
 };

@@ -5,21 +5,39 @@ import {
   ChevronRight,
   ArrowUp,
   ArrowDown,
+  ArrowUpRight,
   Pencil,
   Trash2,
   GripVertical,
   FolderTree,
+  RefreshCw,
+  PanelLeftOpen,
+  Upload,
 } from "lucide-react";
-import { api, json } from "../lib/api";
+import { ApiError, api, json, uploadIcon } from "../lib/api";
 import type { Category } from "../lib/types";
-import { getIcon, iconMap } from "../lib/icons";
+import { CategoryIcon, iconMap, isIconifyName } from "../lib/icons";
 import { Modal, FieldError } from "./Admin";
 import type { PageProps } from "./Admin";
+
+const CATEGORY_ICONIFY_EXAMPLES = [
+  "lucide:rocket",
+  "lucide:bot",
+  "mdi:tools",
+  "mdi:palette-outline",
+  "solar:code-square-linear",
+  "logos:python",
+];
+
 export function CategoriesPage({
   data,
   mutate,
   confirm,
   setDirty,
+  refresh,
+  loading,
+  dirty,
+  openMobileNav,
   edit,
 }: PageProps & {
   edit: (category: Category | "new", parent?: string) => void;
@@ -27,16 +45,21 @@ export function CategoriesPage({
   const [collapsed, setCollapsed] = useState<string[]>([]),
     [pending, setPending] = useState<Category[] | null>(null),
     [busy, setBusy] = useState(false),
+    [togglingId, setTogglingId] = useState(""),
     [dragged, setDragged] = useState("");
+
   const categories = pending || data.categories;
+
   useEffect(() => {
     if (pending) setDirty(true);
     return () => {
       if (pending) setDirty(false);
     };
   }, [pending, setDirty]);
+
   const siblings = (parent: string) =>
     categories.filter((c) => c.parentId === parent);
+
   const move = (id: string, offset: number) => {
     const c = categories.find((c) => c.id === id)!;
     const list = siblings(c.parentId);
@@ -50,6 +73,7 @@ export function CategoriesPage({
       ...list.map((v, i) => ({ ...v, sortOrder: i })),
     ]);
   };
+
   const save = async () => {
     setBusy(true);
     try {
@@ -70,6 +94,24 @@ export function CategoriesPage({
       setBusy(false);
     }
   };
+
+  const toggleEnabled = async (c: Category) => {
+    if (busy || pending || togglingId) return;
+    setTogglingId(c.id);
+    try {
+      await mutate(
+        () =>
+          api(
+            "/admin/categories/" + c.id,
+            json("PUT", { ...c, enabled: !c.enabled }),
+          ),
+        !c.enabled ? `已显示“${c.name}”` : `已隐藏“${c.name}”`,
+      );
+    } finally {
+      setTogglingId("");
+    }
+  };
+
   const remove = (c: Category) => {
     const children = data.categories.filter((v) => v.parentId === c.id);
     const ids = [c.id, ...children.map((v) => v.id)];
@@ -100,17 +142,21 @@ export function CategoriesPage({
       },
     });
   };
+
+  const topCount = categories.filter((c) => !c.parentId).length;
+  const childCount = categories.filter((c) => !!c.parentId).length;
+
   const row = (c: Category, child = false) => {
     const children = siblings(c.id),
       list = siblings(c.parentId),
-      index = list.findIndex((v) => v.id === c.id),
-      Icon = getIcon(c.icon);
+      index = list.findIndex((v) => v.id === c.id);
     const ownCount = data.sites.filter((s) => s.categoryId === c.id).length,
       count =
         ownCount +
         data.sites.filter((s) =>
-          children.some((child) => child.id === s.categoryId),
+          children.some((childCat) => childCat.id === s.categoryId),
         ).length;
+
     return (
       <div
         key={c.id}
@@ -127,8 +173,9 @@ export function CategoriesPage({
           if (from >= 0) move(dragged, index - from);
         }}
       >
-        <GripVertical size={15} className="admin-grip" />
+        <GripVertical size={14} className="admin-grip" />
         <button
+          type="button"
           className="admin-icon-button"
           disabled={!children.length}
           aria-label={(collapsed.includes(c.id) ? "展开 " : "收起 ") + c.name}
@@ -143,140 +190,210 @@ export function CategoriesPage({
         >
           {children.length ? (
             collapsed.includes(c.id) ? (
-              <ChevronRight size={16} />
+              <ChevronRight size={14} />
             ) : (
-              <ChevronDown size={16} />
+              <ChevronDown size={14} />
             )
           ) : (
             <span />
           )}
         </button>
         <span className="admin-category-icon">
-          <Icon size={18} />
+          <CategoryIcon
+            icon={c.icon}
+            iconType={c.iconType}
+            iconValue={c.iconValue}
+            size={14.5}
+          />
         </span>
         <div className="admin-category-name">
           <strong>{c.name}</strong>
-          <span>
-            {child ? "二级分类" : `${children.length} 个子分类`} · {count}{" "}
-            个网站
-          </span>
+          {!child && children.length > 0 && (
+            <span className="admin-site-tag">{children.length} 子项</span>
+          )}
         </div>
-        <span className={"admin-status " + (c.enabled ? "published" : "draft")}>
-          <span />
-          {c.enabled ? "可见" : "已隐藏"}
-        </span>
+        <span className="admin-category-count">{count} 个网站</span>
+        <div>
+          <button
+            type="button"
+            className={"admin-status " + (c.enabled ? "published" : "draft")}
+            disabled={busy || !!pending || togglingId === c.id}
+            title={c.enabled ? "点击隐藏分类" : "点击在前台显示"}
+            onClick={() => void toggleEnabled(c)}
+          >
+            <span />
+            {togglingId === c.id ? "切换中…" : c.enabled ? "可见" : "已隐藏"}
+          </button>
+        </div>
         <div className="admin-row-actions">
           <button
+            type="button"
             className="admin-icon-button"
             aria-label={"上移 " + c.name}
+            title="上移"
             disabled={index === 0 || busy}
             onClick={() => move(c.id, -1)}
           >
-            <ArrowUp size={16} />
+            <ArrowUp size={14} />
           </button>
           <button
+            type="button"
             className="admin-icon-button"
             aria-label={"下移 " + c.name}
+            title="下移"
             disabled={index === list.length - 1 || busy}
             onClick={() => move(c.id, 1)}
           >
-            <ArrowDown size={16} />
+            <ArrowDown size={14} />
           </button>
           {!child && (
             <button
+              type="button"
               className="admin-icon-button"
               aria-label={"为 " + c.name + " 添加子分类"}
+              title="添加子分类"
               disabled={!!pending}
               onClick={() => edit("new", c.id)}
             >
-              <Plus size={16} />
+              <Plus size={14} />
             </button>
           )}
           <button
+            type="button"
             className="admin-icon-button"
             aria-label={"编辑 " + c.name}
+            title="编辑"
             disabled={!!pending}
             onClick={() => edit(c)}
           >
-            <Pencil size={16} />
+            <Pencil size={14} />
           </button>
           <button
+            type="button"
             className="admin-icon-button admin-danger-text"
             aria-label={"删除 " + c.name}
+            title="删除"
             disabled={!!pending}
             onClick={() => remove(c)}
           >
-            <Trash2 size={16} />
+            <Trash2 size={14} />
           </button>
         </div>
       </div>
     );
   };
+
   return (
     <>
-      <div className="admin-section-toolbar">
-        <p>
-          共 {categories.filter((c) => !c.parentId).length} 个一级分类，
-          {categories.filter((c) => c.parentId).length} 个二级分类
-        </p>
-        <button
-          className="admin-button"
-          disabled={!!pending}
-          onClick={() => edit("new")}
-        >
-          <Plus size={17} />
-          添加分类
-        </button>
-      </div>
-      <div className="admin-info">
-        <FolderTree size={17} />
-        <span>
-          拖动或使用上下箭头调整同级顺序。隐藏一级分类会同时隐藏其下的网站。
-        </span>
-      </div>
-      {pending && (
-        <div className="admin-sort-banner">
-          <span>排序尚未保存</span>
-          <div>
-            <button
-              className="admin-button secondary small"
-              disabled={busy}
-              onClick={() => setPending(null)}
-            >
-              取消排序
-            </button>
-            <button
-              className="admin-button small"
-              disabled={busy}
-              onClick={() => void save()}
-            >
-              {busy ? "保存中…" : "保存排序"}
-            </button>
+      <header className="admin-ws-header">
+        <div className="admin-ws-title">
+          <button
+            type="button"
+            className="admin-icon-button admin-mobile-trigger"
+            aria-label="打开导航"
+            onClick={openMobileNav}
+          >
+            <PanelLeftOpen size={17} />
+          </button>
+          <span className="admin-ws-icon" aria-hidden="true">
+            <FolderTree size={15} />
+          </span>
+          <h1>分类管理</h1>
+          <div className="admin-kpi-pills">
+            <span className="admin-kpi-pill">
+              一级 <b>{topCount}</b>
+            </span>
+            <span className="admin-kpi-pill">
+              二级 <b>{childCount}</b>
+            </span>
           </div>
         </div>
-      )}
-      <div className="admin-category-tree">
-        {siblings("").map((c) => (
-          <section key={c.id}>
-            {row(c)}
-            {!collapsed.includes(c.id) &&
-              siblings(c.id).map((child) => row(child, true))}
-          </section>
-        ))}
-        {!categories.length && (
-          <div className="admin-empty">
-            <FolderTree size={28} />
-            <strong>先给网站一个位置</strong>
-            <p>添加一级分类后，可以继续细分子分类。</p>
-            <button className="admin-button" onClick={() => edit("new")}>
-              添加分类
-            </button>
+        <div className="admin-ws-actions">
+          <button
+            type="button"
+            className="admin-icon-button outlined"
+            disabled={loading || dirty}
+            aria-label="刷新数据"
+            title="刷新数据"
+            onClick={refresh}
+          >
+            <RefreshCw size={14.5} className={loading ? "admin-spin" : ""} />
+          </button>
+          <button
+            type="button"
+            className="admin-button"
+            disabled={!!pending}
+            onClick={() => edit("new")}
+          >
+            <Plus size={15} />
+            添加分类
+          </button>
+        </div>
+      </header>
+
+      <section className="admin-table-card">
+        {pending && (
+          <div className="admin-order-banner">
+            <span>分类顺序已调整但尚未保存</span>
+            <div>
+              <button
+                type="button"
+                className="admin-button secondary small"
+                disabled={busy}
+                onClick={() => setPending(null)}
+              >
+                取消排序
+              </button>
+              <button
+                type="button"
+                className="admin-button small"
+                disabled={busy}
+                onClick={() => void save()}
+              >
+                {busy ? "保存中…" : "保存排序"}
+              </button>
+            </div>
           </div>
         )}
-      </div>
+
+        <div className="admin-cat-head">
+          <span />
+          <span />
+          <span />
+          <span>分类层级（支持拖拽同级排序）</span>
+          <span>站点数</span>
+          <span>可见性</span>
+          <span style={{ textAlign: "right" }}>操作</span>
+        </div>
+
+        <div>
+          {siblings("").map((c) => (
+            <div key={c.id}>
+              {row(c)}
+              {!collapsed.includes(c.id) &&
+                siblings(c.id).map((child) => row(child, true))}
+            </div>
+          ))}
+          {!categories.length && (
+            <div className="admin-empty">
+              <FolderTree size={24} />
+              <strong>先给网站一个位置</strong>
+              <p>添加一级分类后，可以继续细分子分类。</p>
+              <button
+                type="button"
+                className="admin-button small"
+                onClick={() => edit("new")}
+              >
+                添加分类
+              </button>
+            </div>
+          )}
+        </div>
+      </section>
     </>
   );
 }
+
 export function CategoryEditor({
   value,
   parent,
@@ -299,19 +416,38 @@ export function CategoryEditor({
             name: "",
             parentId: parent,
             icon: "Compass",
+            iconType: "builtin",
+            iconValue: "",
             enabled: true,
             sortOrder: 0,
             version: 0,
           }
-        : value,
+        : {
+            ...value,
+            iconType: value.iconType || "builtin",
+            iconValue: value.iconValue || "",
+          },
     ),
     [form, setForm] = useState(initial),
-    [busy, setBusy] = useState(false);
+    [busy, setBusy] = useState(false),
+    [uploading, setUploading] = useState(false);
+
   useEffect(() => {
     setDirty(JSON.stringify(form) !== JSON.stringify(initial));
     return () => setDirty(false);
   }, [form, initial, setDirty]);
+
   const children = data.categories.some((c) => c.parentId === form.id);
+  const iconType = form.iconType || "builtin";
+  const isCustomIcon = iconType === "image" || iconType === "iconify";
+
+  const setCustomIconValue = (raw: string) =>
+    setForm((curr) => ({
+      ...curr,
+      iconType: isIconifyName(raw) ? "iconify" : "image",
+      iconValue: raw,
+    }));
+
   return (
     <Modal
       open
@@ -346,7 +482,28 @@ export function CategoryEditor({
           }
         }}
       >
-        <fieldset className="admin-editor-body" disabled={busy}>
+        <fieldset className="admin-editor-body" disabled={busy || uploading}>
+          <div className="admin-cat-preview-card">
+            <span className="admin-cat-preview-icon">
+              <CategoryIcon
+                icon={form.icon}
+                iconType={form.iconType}
+                iconValue={form.iconValue}
+                size={18}
+              />
+            </span>
+            <div className="admin-cat-preview-text">
+              <strong>{form.name.trim() || "分类预览"}</strong>
+              <span>
+                {iconType === "iconify"
+                  ? `Iconify · ${form.iconValue || "未填写"}`
+                  : iconType === "image"
+                    ? "自定义图片图标"
+                    : `内置图标 · ${form.icon || "Compass"}`}
+              </span>
+            </div>
+          </div>
+
           <label>
             分类名称
             <input
@@ -382,18 +539,145 @@ export function CategoryEditor({
               此分类下有子分类，迁移子分类后才能修改层级。
             </p>
           )}
+
           <label>
-            分类图标
+            图标来源
             <select
-              value={form.icon}
-              onChange={(e) => setForm({ ...form, icon: e.target.value })}
+              value={isCustomIcon ? "custom" : "builtin"}
+              onChange={(e) => {
+                const mode = e.target.value;
+                if (mode === "builtin") {
+                  setForm({
+                    ...form,
+                    iconType: "builtin",
+                    iconValue: "",
+                    icon: form.icon || "Compass",
+                  });
+                } else {
+                  setForm({
+                    ...form,
+                    iconType: isIconifyName(form.iconValue || "")
+                      ? "iconify"
+                      : "image",
+                  });
+                }
+              }}
             >
-              {Object.keys(iconMap).map((name) => (
-                <option key={name}>{name}</option>
-              ))}
+              <option value="builtin">内置图标（Lucide）</option>
+              <option value="custom">上传图片 / Iconify</option>
             </select>
-            <FieldError issue={issue} name="icon" />
+            <FieldError issue={issue} name="iconType" />
           </label>
+
+          {!isCustomIcon ? (
+            <div className="admin-builtin-icon-picker">
+              <div className="admin-builtin-grid" role="radiogroup" aria-label="选择内置图标">
+                {(Object.keys(iconMap) as Array<keyof typeof iconMap>).map(
+                  (name) => {
+                    const Builtin = iconMap[name];
+                    const selected = (form.icon || "Compass") === name;
+                    return (
+                      <button
+                        key={name}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        title={name}
+                        className={
+                          "admin-builtin-chip " + (selected ? "is-selected" : "")
+                        }
+                        onClick={() =>
+                          setForm({ ...form, icon: name, iconType: "builtin" })
+                        }
+                      >
+                        <Builtin size={15} />
+                      </button>
+                    );
+                  },
+                )}
+              </div>
+              <FieldError issue={issue} name="icon" />
+            </div>
+          ) : (
+            <div className="admin-custom-icon">
+              <label>
+                图片地址或 Iconify 名称
+                <input
+                  maxLength={2048}
+                  value={form.iconValue || ""}
+                  onChange={(e) => setCustomIconValue(e.target.value)}
+                  placeholder="/api/v1/icons/…、https://… 或 lucide:rocket"
+                />
+                <FieldError issue={issue} name="iconValue" />
+              </label>
+              <div className="admin-icon-examples">
+                {CATEGORY_ICONIFY_EXAMPLES.map((name) => (
+                  <button
+                    type="button"
+                    key={name}
+                    className={
+                      (form.iconValue || "").toLowerCase() === name
+                        ? "is-selected"
+                        : ""
+                    }
+                    onClick={() => setCustomIconValue(name)}
+                  >
+                    {name}
+                  </button>
+                ))}
+              </div>
+              <div className="admin-icon-tools">
+                <label className="admin-icon-upload">
+                  <Upload size={14} />
+                  {uploading ? "正在上传…" : "上传本地图片"}
+                  <input
+                    aria-label="上传分类图标"
+                    type="file"
+                    accept="image/png,image/jpeg,image/gif,image/webp"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = "";
+                      if (!file) return;
+                      setUploading(true);
+                      try {
+                        let result: { url: string } | undefined;
+                        const ok = await mutate(async () => {
+                          if (file.size > 2 * 1024 * 1024)
+                            throw new ApiError(
+                              "图片不得超过 2 MB",
+                              400,
+                              "file",
+                            );
+                          result = await uploadIcon(file);
+                        }, "分类图标已上传");
+                        if (ok && result) {
+                          setForm((curr) => ({
+                            ...curr,
+                            iconType: "image",
+                            iconValue: result!.url,
+                          }));
+                        }
+                      } finally {
+                        setUploading(false);
+                      }
+                    }}
+                  />
+                </label>
+                <a
+                  href="https://icon-sets.iconify.design/"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Iconify 图标库
+                  <ArrowUpRight size={13} />
+                </a>
+              </div>
+              <p className="admin-field-hint">
+                支持 PNG、JPEG、GIF、WebP（≤2 MB），或输入任意 Iconify 名称（单色图标将自动适配深浅色与高亮主题色）。
+              </p>
+              <FieldError issue={issue} name="file" />
+            </div>
+          )}
           <label className="admin-check-label">
             <input
               type="checkbox"
@@ -423,7 +707,7 @@ export function CategoryEditor({
           >
             取消
           </button>
-          <button className="admin-button" disabled={busy}>
+          <button className="admin-button" disabled={busy || uploading}>
             {busy ? "保存中…" : "保存分类"}
           </button>
         </div>

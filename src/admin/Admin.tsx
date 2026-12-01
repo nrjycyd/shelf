@@ -1,30 +1,44 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import * as D from "@radix-ui/react-dialog";
 import {
   Layers,
   Globe,
   FolderTree,
+  Puzzle,
   Settings2,
   Database,
   ArrowUpRight,
+  House,
   LogOut,
+  Palette,
   Sun,
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
+  SlidersHorizontal,
   X,
   Check,
-  RefreshCw,
   LoaderCircle,
 } from "lucide-react";
 import { api, ApiError, json, setCSRF } from "../lib/api";
+import { applySiteFavicon, BrandLogo } from "../lib/icons";
+import {
+  applyThemeAttributes,
+  nextTheme,
+  readStoredDark,
+  readStoredTheme,
+  themeDisplayName,
+} from "../lib/theme";
+import type { ShelfTheme } from "../lib/theme";
 import { emptyCatalog } from "../lib/types";
 import type { Catalog, Identity, Site, Category } from "../lib/types";
 import { SitesPage, SiteEditor } from "./Sites";
 import { CategoriesPage, CategoryEditor } from "./Categories";
+import { PluginsPage } from "./Plugins";
 import { SettingsPage, SystemPage } from "./Settings";
 import "./admin.css";
+
 export type ConfirmRequest = {
   title: string;
   description: string;
@@ -32,13 +46,20 @@ export type ConfirmRequest = {
   danger?: boolean;
   action: () => Promise<void> | void;
 };
+
 export type PageProps = {
   data: Catalog;
   mutate: (action: () => Promise<unknown>, message: string) => Promise<boolean>;
   confirm: (request: ConfirmRequest) => void;
   setDirty: (dirty: boolean) => void;
   issue: ApiError | null;
+  refresh: () => void;
+  loading: boolean;
+  dirty: boolean;
+  notify: (message: string) => void;
+  openMobileNav: () => void;
 };
+
 export function Modal({
   open,
   onClose,
@@ -71,7 +92,7 @@ export function Modal({
             <D.Title>{title}</D.Title>
             <D.Description>{description}</D.Description>
             <D.Close aria-label="关闭" className="admin-icon-button">
-              <X size={19} />
+              <X size={17} />
             </D.Close>
           </div>
           {children}
@@ -80,6 +101,7 @@ export function Modal({
     </D.Root>
   );
 }
+
 export function FieldError({
   issue,
   name,
@@ -93,37 +115,21 @@ export function FieldError({
     </span>
   ) : null;
 }
+
 const pages = [
-  {
-    key: "sites",
-    name: "网站管理",
-    icon: Globe,
-    description: "整理值得留下的网站，让每一次寻找更轻松。",
-  },
-  {
-    key: "categories",
-    name: "分类管理",
-    icon: FolderTree,
-    description: "用清晰的两级分类，安排网站的位置。",
-  },
-  {
-    key: "settings",
-    name: "站点设置",
-    icon: Settings2,
-    description: "设置所有访客看到的名称与文案。",
-  },
-  {
-    key: "system",
-    name: "系统维护",
-    icon: Database,
-    description: "查看运行状态，备份你的内容。",
-  },
+  { key: "sites", name: "网站管理", icon: Globe },
+  { key: "categories", name: "分类管理", icon: FolderTree },
+  { key: "plugins", name: "插件设置", icon: Puzzle },
+  { key: "settings", name: "站点设置", icon: Settings2 },
+  { key: "system", name: "系统维护", icon: Database },
 ];
+
 function currentPage() {
   return pages.some((p) => p.key === location.pathname.split("/")[2])
     ? location.pathname.split("/")[2]
     : "sites";
 }
+
 export function Admin() {
   const [identity, setIdentity] = useState<Identity | null>(null),
     [checking, setChecking] = useState(true),
@@ -132,6 +138,8 @@ export function Admin() {
     [loaded, setLoaded] = useState(false);
   const [page, setPage] = useState(currentPage),
     [collapsed, setCollapsed] = useState(false),
+    [dockMenuOpen, setDockMenuOpen] = useState(false),
+    [mobileOpen, setMobileOpen] = useState(false),
     [dirty, setDirty] = useState(false),
     [issue, setIssue] = useState<ApiError | null>(null),
     [toast, setToast] = useState(""),
@@ -142,13 +150,32 @@ export function Admin() {
       null,
     ),
     [newParent, setNewParent] = useState("");
-  const [dark, setDark] = useState(() => {
-    try {
-      return localStorage.getItem("shiyepages-dark") === "true";
-    } catch {
-      return false;
-    }
-  });
+  const [theme, setTheme] = useState<ShelfTheme>(readStoredTheme);
+  const [dark, setDark] = useState<boolean>(readStoredDark);
+  const dockPopRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!collapsed) setDockMenuOpen(false);
+  }, [collapsed]);
+
+  useEffect(() => {
+    if (!dockMenuOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (!dockPopRef.current?.contains(e.target as Node)) {
+        setDockMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setDockMenuOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [dockMenuOpen]);
+
   const problem = useCallback((error: unknown) => {
     const e =
       error instanceof ApiError
@@ -162,6 +189,7 @@ export function Admin() {
     }
     return e;
   }, []);
+
   useEffect(() => {
     let active = true;
     api<Identity>("/auth/me")
@@ -181,6 +209,7 @@ export function Admin() {
       active = false;
     };
   }, [problem]);
+
   const reload = useCallback(async () => {
     setLoading(true);
     try {
@@ -191,27 +220,30 @@ export function Admin() {
       setLoading(false);
     }
   }, []);
+
   useEffect(() => {
     if (identity) {
       setIssue(null);
       void reload().catch(problem);
     }
   }, [identity, reload, problem]);
+
   useEffect(() => {
-    document.documentElement.classList.toggle("dark", dark);
-    try {
-      localStorage.setItem("shiyepages-dark", JSON.stringify(dark));
-    } catch {}
-  }, [dark]);
+    applyThemeAttributes(theme, dark);
+  }, [theme, dark]);
+
   useEffect(() => {
     document.title = "管理后台 · " + data.settings.name;
-  }, [data.settings.name]);
+    applySiteFavicon(data.settings.logo);
+  }, [data.settings.name, data.settings.logo]);
+
   useEffect(() => {
     if (toast) {
-      const timer = setTimeout(() => setToast(""), 3500);
+      const timer = setTimeout(() => setToast(""), 3000);
       return () => clearTimeout(timer);
     }
   }, [toast]);
+
   useEffect(() => {
     const handler = (event: BeforeUnloadEvent) => {
       if (dirty) {
@@ -222,6 +254,7 @@ export function Admin() {
     window.addEventListener("beforeunload", handler);
     return () => window.removeEventListener("beforeunload", handler);
   }, [dirty]);
+
   useEffect(() => {
     const handler = () => {
       if (dirty) {
@@ -244,6 +277,7 @@ export function Admin() {
     window.addEventListener("popstate", handler);
     return () => window.removeEventListener("popstate", handler);
   }, [dirty, page]);
+
   const mutate = async (action: () => Promise<unknown>, message: string) => {
     setIssue(null);
     try {
@@ -261,6 +295,7 @@ export function Admin() {
       return false;
     }
   };
+
   const discard = (action: () => void) => {
     if (dirty)
       setConfirm({
@@ -279,7 +314,9 @@ export function Admin() {
       action();
     }
   };
+
   const navigate = (next: string) => {
+    setMobileOpen(false);
     if (next === page) return;
     discard(() => {
       setSiteEditor(null);
@@ -288,27 +325,40 @@ export function Admin() {
       history.pushState(null, "", "/admin/" + next);
     });
   };
+
   const editSite = (site: Site | "new") => discard(() => setSiteEditor(site));
   const editCategory = (category: Category | "new", parent = "") =>
     discard(() => {
       setNewParent(parent);
       setCategoryEditor(category);
     });
+
+  const handleRefresh = useCallback(() => {
+    setIssue(null);
+    void reload().catch(problem);
+  }, [reload, problem]);
+
   const props: PageProps = {
     data,
     mutate,
     confirm: setConfirm,
     setDirty,
     issue,
+    refresh: handleRefresh,
+    loading,
+    dirty,
+    notify: setToast,
+    openMobileNav: () => setMobileOpen(true),
   };
-  const meta = pages.find((p) => p.key === page)!;
+
   if (checking)
     return (
       <div className="admin-splash" role="status">
-        <Layers size={28} />
+        <Layers size={26} />
         <span>正在打开管理后台…</span>
       </div>
     );
+
   const login = async (username: string, password: string) => {
     setIssue(null);
     try {
@@ -324,32 +374,61 @@ export function Admin() {
       return false;
     }
   };
+
   if (!identity && !loaded) return <Login issue={issue} onLogin={login} />;
+
   const username = identity?.username || "管理员";
+  const topCatCount = data.categories.filter((c) => !c.parentId).length;
+  const requestLogout = () => {
+    setDockMenuOpen(false);
+    discard(() =>
+      setConfirm({
+        title: "退出管理后台？",
+        description: "退出后需要重新登录才能维护内容。",
+        label: "退出登录",
+        action: async () => {
+          try {
+            await api("/auth/logout", json("POST", {}));
+            setCSRF("");
+            setIdentity(null);
+            setLoaded(false);
+            setToast("已退出登录");
+          } catch (e) {
+            problem(e);
+          }
+        },
+      }),
+    );
+  };
+
   return (
-    <div className={"admin-app " + (collapsed ? "admin-collapsed" : "")}>
+    <div
+      className={
+        "admin-app " +
+        (collapsed ? "admin-collapsed " : "") +
+        (mobileOpen ? "admin-mobile-open" : "")
+      }
+    >
+      <div
+        className="admin-mobile-backdrop"
+        aria-hidden="true"
+        onClick={() => setMobileOpen(false)}
+      />
+
       <aside className="admin-sidebar">
-        <div className="admin-brand">
-          <span className="admin-brand-icon">
-            <Layers size={23} />
-          </span>
+        <div className="admin-brand" title={data.settings.name}>
+          <BrandLogo
+            logo={data.settings.logo}
+            name={data.settings.name}
+            size={18}
+            className="admin-brand-icon"
+          />
           <div>
             <strong>{data.settings.name}</strong>
-            <span>内容管理</span>
+            <span>{data.settings.description}</span>
           </div>
-          <button
-            className="admin-icon-button admin-collapse"
-            aria-label={collapsed ? "展开侧栏" : "折叠侧栏"}
-            onClick={() => setCollapsed(!collapsed)}
-          >
-            {collapsed ? (
-              <PanelLeftOpen size={18} />
-            ) : (
-              <PanelLeftClose size={18} />
-            )}
-          </button>
         </div>
-        <div className="admin-nav-label">工作台</div>
+
         <nav aria-label="后台导航">
           {pages.map((p) => (
             <button
@@ -359,144 +438,216 @@ export function Admin() {
               className={page === p.key ? "active" : ""}
               onClick={() => navigate(p.key)}
             >
-              <p.icon size={19} />
+              <p.icon size={16} />
               <span>{p.name}</span>
               {p.key === "sites" && <em>{data.sites.length}</em>}
+              {p.key === "categories" && <em>{topCatCount}</em>}
             </button>
           ))}
         </nav>
+
         <div className="admin-sidebar-bottom">
-          <a href="/" target="_blank" rel="noreferrer">
-            <ArrowUpRight size={18} />
-            <span>查看前台</span>
-          </a>
-          <button
-            onClick={() => setDark(!dark)}
-            title={dark ? "切换浅色主题" : "切换深色主题"}
-          >
-            {dark ? <Sun size={18} /> : <Moon size={18} />}
-            <span>{dark ? "浅色主题" : "深色主题"}</span>
-          </button>
           <div className="admin-account">
-            <span className="admin-avatar">
+            <span className="admin-avatar" title={username}>
               {username.slice(0, 1).toUpperCase()}
             </span>
             <div>
               <strong>{username}</strong>
               <span>管理员</span>
             </div>
-            <button
-              className="admin-icon-button"
-              aria-label="退出登录"
-              onClick={() =>
-                discard(() =>
-                  setConfirm({
-                    title: "退出管理后台？",
-                    description: "退出后需要重新登录才能维护内容。",
-                    label: "退出登录",
-                    action: async () => {
-                      try {
-                        await api("/auth/logout", json("POST", {}));
-                        setCSRF("");
-                        setIdentity(null);
-                        setLoaded(false);
-                        setToast("已退出登录");
-                      } catch (e) {
-                        problem(e);
-                      }
-                    },
-                  }),
-                )
-              }
-            >
-              <LogOut size={17} />
-            </button>
+            {!collapsed && (
+              <button
+                type="button"
+                className="admin-icon-button admin-account-logout"
+                aria-label="退出登录"
+                title="退出登录"
+                onClick={requestLogout}
+              >
+                <LogOut size={14.5} />
+              </button>
+            )}
           </div>
+
+          {collapsed ? (
+            <div className="admin-dock-duo" role="toolbar" aria-label="后台工具">
+              <div
+                ref={dockPopRef}
+                className={
+                  "admin-dock-pop " + (dockMenuOpen ? "is-open" : "")
+                }
+              >
+                <button
+                  type="button"
+                  className="admin-dock-key"
+                  aria-label="快捷工具"
+                  aria-expanded={dockMenuOpen}
+                  aria-haspopup="menu"
+                  data-tip={dockMenuOpen ? undefined : "快捷工具"}
+                  onClick={() => setDockMenuOpen((v) => !v)}
+                >
+                  <SlidersHorizontal size={15} />
+                </button>
+                <div
+                  className="admin-dock-flyout"
+                  role="menu"
+                  aria-label="后台快捷工具菜单"
+                >
+                  <button
+                    type="button"
+                    className="admin-flyout-item"
+                    role="menuitem"
+                    onClick={() => {
+                      setDark(!dark);
+                      setDockMenuOpen(false);
+                    }}
+                  >
+                    {dark ? <Sun size={14.5} /> : <Moon size={14.5} />}
+                    <span>{dark ? "切换浅色" : "切换深色"}</span>
+                    <small>{dark ? "深色" : "浅色"}</small>
+                  </button>
+                  <button
+                    type="button"
+                    className="admin-flyout-item"
+                    role="menuitem"
+                    onClick={() => {
+                      setTheme(nextTheme(theme));
+                      setDockMenuOpen(false);
+                    }}
+                  >
+                    <Palette size={14.5} />
+                    <span>切换配色</span>
+                    <small>{themeDisplayName(theme)}</small>
+                  </button>
+                  <div className="admin-flyout-sep" role="separator" />
+                  <a
+                    href="/"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="admin-flyout-item"
+                    role="menuitem"
+                    onClick={() => setDockMenuOpen(false)}
+                  >
+                    <House size={14.5} />
+                    <span>查看前台</span>
+                  </a>
+                  <button
+                    type="button"
+                    className="admin-flyout-item danger"
+                    role="menuitem"
+                    onClick={requestLogout}
+                  >
+                    <LogOut size={14.5} />
+                    <span>退出登录</span>
+                  </button>
+                </div>
+              </div>
+              <span className="admin-dock-sep" aria-hidden="true" />
+              <button
+                type="button"
+                className="admin-dock-key"
+                aria-label="展开侧栏"
+                data-tip="展开侧栏"
+                onClick={() => setCollapsed(false)}
+              >
+                <PanelLeftOpen size={15} />
+              </button>
+            </div>
+          ) : (
+            <div className="admin-dock" role="toolbar" aria-label="后台工具">
+              <button
+                type="button"
+                className="admin-dock-key"
+                aria-label={dark ? "切换浅色" : "切换深色"}
+                data-tip={dark ? "切换浅色" : "切换深色"}
+                onClick={() => setDark(!dark)}
+              >
+                {dark ? <Sun size={15} /> : <Moon size={15} />}
+              </button>
+              <span className="admin-dock-sep" aria-hidden="true" />
+              <button
+                type="button"
+                className="admin-dock-key"
+                aria-label={`配色：${themeDisplayName(theme)}`}
+                data-tip={`配色：${themeDisplayName(theme)}`}
+                onClick={() => setTheme(nextTheme(theme))}
+              >
+                <Palette size={15} />
+              </button>
+              <span className="admin-dock-sep" aria-hidden="true" />
+              <a
+                href="/"
+                target="_blank"
+                rel="noreferrer"
+                className="admin-dock-key"
+                aria-label="查看前台"
+                data-tip="查看前台"
+              >
+                <House size={15} />
+              </a>
+              <span
+                className="admin-dock-sep admin-dock-collapse-only"
+                aria-hidden="true"
+              />
+              <button
+                type="button"
+                className="admin-dock-key admin-dock-collapse-only"
+                aria-label="收起侧栏"
+                data-tip="收起侧栏"
+                onClick={() => setCollapsed(true)}
+              >
+                <PanelLeftClose size={15} />
+              </button>
+            </div>
+          )}
         </div>
       </aside>
+
       <div className="admin-main">
-        <header className="admin-topbar">
-          <button
-            className="admin-icon-button admin-mobile-menu"
-            onClick={() => setCollapsed(!collapsed)}
-            aria-label="切换导航菜单"
-          >
-            <PanelLeftOpen size={20} />
-          </button>
-          <div>
-            <span>工作台</span>
-            <span className="admin-breadcrumb-divider">/</span>
-            <strong>{meta.name}</strong>
-          </div>
-          <span className="admin-topbar-note">拾页，让好网站各得其所</span>
-        </header>
         <main className="admin-content">
-          <div className="admin-page-heading">
-            <div>
-              <h1>{meta.name}</h1>
-              <p>{meta.description}</p>
-            </div>
-            <button
-              className="admin-icon-button"
-              disabled={loading || dirty}
-              aria-label="刷新数据"
-              onClick={() => {
-                setIssue(null);
-                void reload().catch(problem);
-              }}
-            >
-              <RefreshCw size={17} className={loading ? "admin-spin" : ""} />
-            </button>
-          </div>
           {issue && (
             <div className="admin-alert" role="alert">
               <span>{issue.message}</span>
-              <button
-                onClick={() => {
-                  setIssue(null);
-                  void reload().catch(problem);
-                }}
-                disabled={loading || dirty}
-              >
+              <button onClick={handleRefresh} disabled={loading || dirty}>
                 重新加载
               </button>
             </div>
           )}
+
           {!loaded ? (
-            <div className="admin-empty" role="status">
-              {loading ? (
-                <>
-                  <LoaderCircle className="admin-spin" />
-                  正在读取内容…
-                </>
-              ) : (
-                <>
-                  内容加载失败
-                  <button
-                    className="admin-button"
-                    onClick={() => void reload().catch(problem)}
-                  >
-                    重试
-                  </button>
-                </>
-              )}
+            <div className="admin-table-card">
+              <div className="admin-empty" role="status">
+                {loading ? (
+                  <>
+                    <LoaderCircle size={22} className="admin-spin" />
+                    <span>正在读取内容…</span>
+                  </>
+                ) : (
+                  <>
+                    <span>内容加载失败</span>
+                    <button
+                      className="admin-button small"
+                      onClick={handleRefresh}
+                    >
+                      重试
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
           ) : (
             <>
-              {page === "sites" && <SitesPage {...props} edit={editSite} />}{" "}
+              {page === "sites" && <SitesPage {...props} edit={editSite} />}
               {page === "categories" && (
                 <CategoriesPage {...props} edit={editCategory} />
-              )}{" "}
-              {page === "settings" && <SettingsPage {...props} />}{" "}
+              )}
+              {page === "plugins" && <PluginsPage {...props} />}
+              {page === "settings" && <SettingsPage {...props} />}
               {page === "system" && <SystemPage {...props} />}
             </>
           )}
         </main>
-        <footer className="admin-footer">
-          <span>{data.settings.name} · 管理后台</span>
-          <span>让收藏，慢慢有序。</span>
-        </footer>
       </div>
+
       {siteEditor && (
         <SiteEditor
           key={typeof siteEditor === "string" ? "new" : siteEditor.id}
@@ -510,6 +661,7 @@ export function Admin() {
           editExisting={editSite}
         />
       )}
+
       {categoryEditor && (
         <CategoryEditor
           key={typeof categoryEditor === "string" ? "new" : categoryEditor.id}
@@ -523,6 +675,7 @@ export function Admin() {
           }}
         />
       )}
+
       <Modal
         open={!!confirm}
         onClose={() => {
@@ -558,6 +711,7 @@ export function Admin() {
           </button>
         </div>
       </Modal>
+
       <Modal
         open={!identity}
         onClose={() => {}}
@@ -568,15 +722,17 @@ export function Admin() {
           <Login issue={issue} onLogin={login} />
         </div>
       </Modal>
+
       {toast && (
         <div className="admin-toast" role="status">
-          <Check size={17} />
+          <Check size={15} />
           {toast}
         </div>
       )}
     </div>
   );
 }
+
 function Login({
   onLogin,
   issue,
@@ -587,18 +743,19 @@ function Login({
   const [username, setUsername] = useState(""),
     [password, setPassword] = useState(""),
     [busy, setBusy] = useState(false);
+
   return (
     <div className="admin-login">
       <a href="/" className="admin-login-brand">
-        <Layers size={25} />
+        <Layers size={22} />
         拾页
       </a>
       <div className="admin-login-panel">
         <div className="admin-login-mark">
-          <BookmarkMark />
+          <Layers size={24} strokeWidth={1.6} />
         </div>
-        <h1>整理你的互联网</h1>
-        <p>登录管理后台，收好每一个值得留下的网站。</p>
+        <h1>管理工作台登录</h1>
+        <p>登录后可高效维护网站、分类与站点配置。</p>
         <form
           onSubmit={async (e) => {
             e.preventDefault();
@@ -641,7 +798,7 @@ function Login({
           </button>
         </form>
         <a href="/" className="admin-login-return">
-          返回网站导航 <ArrowUpRight size={14} />
+          返回网站导航 <ArrowUpRight size={13} />
         </a>
       </div>
       <p className="admin-login-footnote">
@@ -649,7 +806,4 @@ function Login({
       </p>
     </div>
   );
-}
-function BookmarkMark() {
-  return <Layers size={29} strokeWidth={1.5} />;
 }

@@ -80,6 +80,7 @@ func (s *Store) migrate() error {
 	if e != nil {
 		return e
 	}
+	seeded := false
 	for _, f := range entries {
 		var n int
 		if e = s.DB.QueryRow("SELECT COUNT(*) FROM schema_migrations WHERE version=?", f.Name()).Scan(&n); e != nil {
@@ -97,6 +98,7 @@ func (s *Store) migrate() error {
 			return e
 		}
 		if _, e = tx.Exec(string(body)); e == nil && f.Name() == "001_initial.sql" {
+			seeded = true
 			var catalog Catalog
 			e = json.Unmarshal(seed, &catalog)
 			if e == nil {
@@ -125,6 +127,8 @@ func (s *Store) migrate() error {
 					}
 				}
 			}
+		} else if e == nil && f.Name() == "002_site_icons.sql" && seeded {
+			_, e = tx.Exec("UPDATE sites SET icon_type='favicon'")
 		}
 		if e == nil {
 			_, e = tx.Exec("INSERT INTO schema_migrations(version) VALUES(?)", f.Name())
@@ -146,14 +150,14 @@ func (s *Store) Catalog(ctx context.Context, public bool) (Catalog, error) {
 		return out, e
 	}
 	defer tx.Rollback()
-	rows, e := tx.QueryContext(ctx, "SELECT id,COALESCE(parent_id,''),name,icon,sort_order,enabled,version FROM categories ORDER BY sort_order,id")
+	rows, e := tx.QueryContext(ctx, "SELECT id,COALESCE(parent_id,''),name,icon,icon_type,icon_value,sort_order,enabled,version FROM categories ORDER BY sort_order,id")
 	if e != nil {
 		return out, e
 	}
 	all := []Category{}
 	for rows.Next() {
 		var c Category
-		if e = rows.Scan(&c.ID, &c.ParentID, &c.Name, &c.Icon, &c.SortOrder, &c.Enabled, &c.Version); e != nil {
+		if e = rows.Scan(&c.ID, &c.ParentID, &c.Name, &c.Icon, &c.IconType, &c.IconValue, &c.SortOrder, &c.Enabled, &c.Version); e != nil {
 			rows.Close()
 			return out, e
 		}
@@ -199,10 +203,13 @@ func (s *Store) Catalog(ctx context.Context, public bool) (Catalog, error) {
 	if e != nil {
 		return out, e
 	}
-	e = tx.QueryRowContext(ctx, "SELECT name,description,footer,version FROM settings WHERE id=1").Scan(&out.Settings.Name, &out.Settings.Description, &out.Settings.Footer, &out.Settings.Version)
+	var rawWidgets string
+	e = tx.QueryRowContext(ctx, "SELECT name,description,footer,logo,widgets,version FROM settings WHERE id=1").Scan(&out.Settings.Name, &out.Settings.Description, &out.Settings.Footer, &out.Settings.Logo, &rawWidgets, &out.Settings.Version)
 	if e != nil {
 		return out, e
 	}
+	widgets := decodeHeaderWidgets(rawWidgets)
+	out.Settings.Widgets = &widgets
 	return out, tx.Commit()
 }
 func (s *Store) Backup(ctx context.Context, dest string) error {

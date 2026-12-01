@@ -5,6 +5,8 @@ type Category struct {
 	ParentID  string `json:"parentId"`
 	Name      string `json:"name"`
 	Icon      string `json:"icon"`
+	IconType  string `json:"iconType"`
+	IconValue string `json:"iconValue"`
 	SortOrder int    `json:"sortOrder"`
 	Enabled   bool   `json:"enabled"`
 	Version   int    `json:"version"`
@@ -26,10 +28,12 @@ type Site struct {
 	Version     int    `json:"version"`
 }
 type Settings struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	Footer      string `json:"footer"`
-	Version     int    `json:"version"`
+	Name        string         `json:"name"`
+	Description string         `json:"description"`
+	Footer      string         `json:"footer"`
+	Logo        string         `json:"logo"`
+	Widgets     *HeaderWidgets `json:"widgets,omitempty"`
+	Version     int            `json:"version"`
 }
 type Catalog struct {
 	Categories []Category `json:"categories"`

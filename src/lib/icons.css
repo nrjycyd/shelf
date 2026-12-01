@@ -4,6 +4,98 @@
   height: 100%;
   max-width: 100%;
   object-fit: contain;
+  border-radius: 7.5px;
+  opacity: 0;
+  transition: opacity 0.18s ease-out;
+}
+
+.shelf-site-image.is-loaded {
+  opacity: 1;
+}
+
+.site-icon-tray,
+.admin-site-mark.has-image {
+  background: var(--icon-tray) !important;
+  border: 1px solid var(--icon-tray-border) !important;
+  padding: 2.5px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+
+.site-icon-tray.small {
+  padding: 1.5px;
+}
+
+.site-icon-tray.small .shelf-site-image {
+  border-radius: 4.5px;
+}
+
+/* Dark mode: dark glass surface + hairline inset specular rim, matching light-mode icon scale */
+:root.dark .site-icon-tray,
+:root.dark .admin-site-mark.has-image {
+  position: relative;
+  border-color: transparent !important;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.32);
+}
+
+:root.dark .site-icon-tray.small {
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.26);
+}
+
+:root.dark .site-icon-tray::after,
+:root.dark .admin-site-mark.has-image::after {
+  content: "";
+  position: absolute;
+  inset: 0;
   border-radius: inherit;
-  padding: 3px;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 1px var(--icon-tray-border),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+:root.dark .site-icon-tray .shelf-site-image,
+:root.dark .admin-site-mark.has-image .shelf-site-image {
+  filter: brightness(0.94) drop-shadow(0 0 0.7px rgba(255, 255, 255, 0.28));
+}
+
+.has-custom-logo {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  overflow: hidden;
+  padding: 0;
+}
+
+.shelf-brand-logo-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: 8px;
+}
+
+.shelf-brand-inline-img {
+  display: inline-block;
+  object-fit: contain;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+
+.shelf-cat-icon-img {
+  display: inline-block;
+  object-fit: contain;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+
+.shelf-cat-icon-mask {
+  display: inline-block;
+  flex-shrink: 0;
+  background-color: currentColor;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  transition: color 0.16s ease, background-color 0.16s ease;
 }
