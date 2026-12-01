@@ -52,7 +52,7 @@
 
 ## 部署与恢复
 
-完整命令见 README。默认 Compose 从源码构建 `shelf:0.2.1`，尚未发布公共镜像。单个 Go 进程提供 React 静态资源与 API；无需 Node 运行时或独立 Nginx 容器。
+完整命令见 README。默认 Compose 从源码构建 `shelf:0.2.1`，远程镜像以 GHCR 工作流发布结果为准。单个 Go 进程提供 React 静态资源与 API；无需 Node 运行时或独立 Nginx 容器。
 
 SQLite 使用 WAL，整个 `/data` 必须持久化到本地磁盘。容器用户 10001:10001。默认命名卷自动具备权限，自定义 bind mount 要事先处理权限。
 
@@ -80,3 +80,11 @@ SQLite 使用 WAL，整个 `/data` 必须持久化到本地磁盘。容器用户
 管理员上传：`POST /api/v1/admin/icons`（multipart `file`，会话+CSRF）；公开读取：`GET /api/v1/icons/{sha256}`。图片 BLOB 存在 `icon_assets`，限制真实图片格式、尺寸和体积，备份自动包含。无自动清理未使用图片，不要直接删除可能仍被网站引用的图标。
 
 参照 WebStack 6869f4b 的本地图片 / 图片链接 / Iconify 输入方式，独立实现；没有复制 PHP 或 WordPress 媒体库。Iconify 和 favicon 请求发生在浏览器端，数据库只备份远程引用。
+
+## Docker CI 与镜像发布
+
+`.github/workflows/docker.yml`：PR 只验证；main / v*._._ 标签通过测试后发布 GHCR；手动运行默认不发布。使用原生 amd64、arm64 runner 执行构建和 `scripts/docker_smoke.py`，随后独立发布任务生成双架构镜像。main 使用 edge，正式版本使用版本号、主次版本和 latest；标签版本必须匹配 package.json。
+
+PR 任务仅有 contents:read，发布任务额外授予 packages:write。Actions 使用完整 SHA 固定版本。容器冒烟脚本创建专属随机容器/卷，验证 UID、只读根文件系统下启动、路由、登录、上传、容器重建、持久化和备份，最终清理测试资源。
+
+仓库 Actions 需要启用；首次 GHCR 发布需检查包可见性。工作流新增与实际执行通过是两件事，不把 actionlint、本地 Go 测试或交叉编译描述为真实云端容器验证。
