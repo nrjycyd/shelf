@@ -130,3 +130,33 @@ UI 变更建议检查：宽屏与窄屏、折叠侧栏、两级筛选、“更�
 3. 为字体做 WOFF2 压缩或合理分包，避免完整 TTF 首次下载过大；保留授权文件并检查中文字形覆盖。
 4. 不把 localStorage 数据当成持久化服务器数据；接入后端前明确迁移和错误处理。
 5. 首页新增网站入口虽然移除，但表单代码尚存，接手时不要误认为后台已实现。
+
+
+## 模板参考与设计指导：接手时如何使用
+
+以下内容是技术选型与设计参考清单，不等于已安装依赖。不要根据参考清单推断代码里已经有对应页面、路由或完整组件。
+
+| 项目 | 链接 | 在 Shelf 中的定位 | 当前集成状态 |
+|---|---|---|---|
+| shadcn 官方 Blocks | https://ui.shadcn.com/blocks | 前台布局与基础组件参考 | 未整套导入；目前 Button/Dialog 是本地实现 |
+| sidebar-07 | https://ui.shadcn.com/blocks | 可折叠侧栏的设计方向 | 当前侧栏为自定义实现，不是原样复制的官方 Sidebar |
+| dashboard-01 | https://ui.shadcn.com/blocks | 工作台区域组织参考 | 未引入统计图表或官方 Dashboard 代码 |
+| Login Blocks | https://ui.shadcn.com/blocks | 后续管理端登录页参考 | 尚未实现登录页、认证或相关路由 |
+| Shadcn Admin | https://github.com/satnaing/shadcn-admin | 后续后台的网站管理、分类、搜索源、外观、插件管理页面参考 | 尚未接入；不能假设项目已有 TanStack Router 或整套后台 |
+| Shadcn Admin 在线预览 | https://shadcn-admin.netlify.app/ | 观察后台布局和交互 | 仅外部参考 |
+| ShadcnStore Chronicle | https://github.com/shadcnstore/shadcn-dashboard-landing-template | 主题定制、设置中心、快捷键、复杂列表的视觉参考 | 未接入；不要把其 Next.js 主版本直接并入当前 Vite 项目 |
+| Chronicle 在线预览 | https://demo.shadcnstore.com/ | 观察主题与交互细节 | 仅外部参考 |
+| 一为导航 | https://nav.iowen.cn/ | 两级分类、信息密度、卡片与侧栏排版参考 | 已按本项目需要重做，没有运行时调用或整站拷贝 |
+
+外部项目可能更新技术栈或许可；复用代码之前重新核对对应版本和许可证，并保留必要声明。以上不要求安装 Next.js、WordPress 或额外模板包。
+
+### 开发辅助技能与工具
+
+| 名称 | 本次用途 | 接手要求 |
+|---|---|---|
+| Sites | 使用其本地预览工作流程 | 本项目尚未注册或部署到 Sites；仍是可独立运行的 Vite 项目 |
+| frontend-design | 视觉方向、排版、颜色与细节一致性指导 | 已定稿部分以用户后续确认优先，避免借技能名重新大改视觉 |
+| UI/UX Pro Max | 布局、响应式、可访问性与交互设计参考 | 辅助开发，不是 npm 包或站点运行服务 |
+| computer-use / CUA | 实际浏览器观察、页面交互与预览检查 | 没有对应工具时如实说明验证范围，不把构建通过写成浏览器验证通过 |
+
+原始选型方向：前台参考官方 Blocks 自定义实现，后台参考 Shadcn Admin，前后共享颜色、字体及基础组件。当前只完成前台预览阶段；后端与后台属于后续工作，不应在接手文档里写成已交付。
