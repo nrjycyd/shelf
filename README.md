@@ -20,3 +20,7 @@ npm run build
 ```
 
 构建产物位于 dist/。当前为独立前端，未连接 Go API；新增网站、收藏、主题、列数保存在浏览器 localStorage 中。示例图标为本地 Lucide 图标及文字标识，不请求第三方图标服务。
+
+## 开发接手清单
+
+组件、外部工具、资源与当前限制见 [AGENT_HANDOFF.md](AGENT_HANDOFF.md)。
