@@ -106,10 +106,6 @@ export function iconImageCandidates(site: GraphicSite): string[] {
   return [];
 }
 
-export function iconImageURL(site: GraphicSite) {
-  return iconImageCandidates(site)[0] || "";
-}
-
 export function SiteGraphic({
   site,
   size = 19,

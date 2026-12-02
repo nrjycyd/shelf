@@ -993,9 +993,7 @@ export function App() {
                           <h3>{group.name}</h3>
                           <span>{shownSites.length}</span>
                         </div>
-                        {category === "全部网站" &&
-                          !query &&
-                          nonEmptySubs.length > 0 && (
+                        {isHome && nonEmptySubs.length > 0 && (
                             <CategoryTabs
                               label={group.name + "的二级分类"}
                               options={["全部", ...nonEmptySubs]}

@@ -81,31 +81,6 @@
   text-overflow: ellipsis;
 }
 
-.sidebar-toggle {
-  flex-shrink: 0;
-  width: 26px;
-  height: 26px;
-  border-radius: 7px;
-  border: 1px solid transparent;
-  display: grid;
-  place-items: center;
-  color: var(--subtle);
-  opacity: 0.55;
-  transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease,
-    opacity 0.16s ease;
-}
-
-.sidebar:hover .sidebar-toggle {
-  opacity: 0.9;
-}
-
-.sidebar-toggle:hover {
-  background: var(--nav-hover);
-  border-color: var(--nav-hover-border);
-  color: var(--text);
-  opacity: 1;
-}
-
 .workspace-label {
   padding: 0 10px;
   margin: 14px 0 6px;
@@ -2281,7 +2256,6 @@ footer > span:first-child {
     gap: 4px;
   }
 
-  .sidebar-toggle,
   .dock-collapse-only {
     display: none;
   }
