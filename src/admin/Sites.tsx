@@ -384,9 +384,11 @@ export function SitesPage({
                     <ArrowUpRight size={12.5} />
                   </a>
                 </div>
-                <span className="admin-site-desc" title={site.description}>
-                  {site.description}
-                </span>
+                {site.description && (
+                  <span className="admin-site-desc" title={site.description}>
+                    {site.description}
+                  </span>
+                )}
               </div>
             </div>
           );
@@ -1191,14 +1193,13 @@ export function SiteEditor({
             </div>
           )}
           <label>
-            一句话介绍
+            一句话介绍（选填）
             <textarea
-              required
               maxLength={200}
               rows={3}
               value={form.description}
               onChange={(e) => change("description", e.target.value)}
-              placeholder="告诉访客，这个网站能做什么"
+              placeholder="告诉访客，这个网站能做什么（可留空）"
             />
             <span className="admin-field-hint">
               {form.description.length} / 200
@@ -1248,7 +1249,7 @@ export function SiteEditor({
                   {form.name || "网站名称"}
                   <ArrowUpRight size={13} />
                 </strong>
-                <p>{form.description || "一句话介绍这个网站"}</p>
+                {form.description && <p>{form.description}</p>}
               </div>
             </div>
           </div>

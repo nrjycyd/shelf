@@ -69,8 +69,8 @@ func saveSite(tx *sql.Tx, v Site, create bool) (Site, error) {
 	if !textOK(v.Name, 1, 60) {
 		return v, bad("网站名称需为 1–60 个字符", "name")
 	}
-	if !textOK(v.Description, 1, 200) {
-		return v, bad("简介需为 1–200 个字符", "description")
+	if !textOK(v.Description, 0, 200) {
+		return v, bad("简介最多 200 个字符", "description")
 	}
 	u, e := url.Parse(v.URL)
 	if e != nil || u.Hostname() == "" || u.User != nil || (u.Scheme != "https" && u.Scheme != "http") || len(v.URL) > 2048 {
