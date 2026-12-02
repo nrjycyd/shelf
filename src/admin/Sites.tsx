@@ -1437,41 +1437,45 @@ function LegacyImport({
           }
         }}
       >
-        <fieldset className="admin-editor-body" disabled={busy}>
-          <div className="admin-info">
-            本次导入 {rows.length} 条
-            {sites.length > 200 ? "，剩余记录可在完成后继续导入" : ""}
-            。收藏会通过原网站 ID 保持关联。
-          </div>
-          {rows.map((site, index) => (
-            <div className="admin-import-item" key={site.id || index}>
-              <strong>{site.name}</strong>
-              <p>{site.url}</p>
-              <label>
-                所属分类
-                <select
-                  required
-                  value={site.categoryId}
-                  onChange={(e) =>
-                    setRows((v) =>
-                      v.map((s, i) =>
-                        i === index ? { ...s, categoryId: e.target.value } : s,
-                      ),
-                    )
-                  }
-                >
-                  <option value="">请选择分类</option>
-                  <CategoryOptions data={data} />
-                </select>
-              </label>
+        <div className="admin-editor-body">
+          <fieldset className="admin-editor-fieldset" disabled={busy}>
+            <div className="admin-info">
+              本次导入 {rows.length} 条
+              {sites.length > 200 ? "，剩余记录可在完成后继续导入" : ""}
+              。收藏会通过原网站 ID 保持关联。
             </div>
-          ))}
-          {message && (
-            <p className="admin-field-error" role="alert">
-              {message}
-            </p>
-          )}
-        </fieldset>
+            {rows.map((site, index) => (
+              <div className="admin-import-item" key={site.id || index}>
+                <strong>{site.name}</strong>
+                <p>{site.url}</p>
+                <label>
+                  所属分类
+                  <select
+                    required
+                    value={site.categoryId}
+                    onChange={(e) =>
+                      setRows((v) =>
+                        v.map((s, i) =>
+                          i === index
+                            ? { ...s, categoryId: e.target.value }
+                            : s,
+                        ),
+                      )
+                    }
+                  >
+                    <option value="">请选择分类</option>
+                    <CategoryOptions data={data} />
+                  </select>
+                </label>
+              </div>
+            ))}
+            {message && (
+              <p className="admin-field-error" role="alert">
+                {message}
+              </p>
+            )}
+          </fieldset>
+        </div>
         <div className="admin-editor-footer">
           <button
             type="button"
