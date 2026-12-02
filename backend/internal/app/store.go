@@ -229,3 +229,279 @@ func (s *Store) Backup(ctx context.Context, dest string) error {
 	}
 	return e
 }
+
+func (s *Store) ResetData(ctx context.Context) error {
+	tx, e := s.DB.BeginTx(ctx, nil)
+	if e != nil {
+		return e
+	}
+	defer tx.Rollback()
+	if _, e = tx.ExecContext(ctx, "DELETE FROM sites"); e != nil {
+		return dbError(e)
+	}
+	if _, e = tx.ExecContext(ctx, "DELETE FROM categories WHERE parent_id IS NOT NULL"); e != nil {
+		return dbError(e)
+	}
+	if _, e = tx.ExecContext(ctx, "DELETE FROM categories"); e != nil {
+		return dbError(e)
+	}
+	if _, e = tx.ExecContext(ctx, "DELETE FROM icon_assets"); e != nil {
+		return dbError(e)
+	}
+	if _, e = tx.ExecContext(ctx, "UPDATE settings SET name=?,description=?,footer=?,logo='',widgets='{}',version=version+1 WHERE id=1", "拾页", "个人搜索工作台", "收好每一份灵感"); e != nil {
+		return dbError(e)
+	}
+	return tx.Commit()
+}
+
+type RestoreResult struct {
+	Categories int `json:"categories"`
+	Sites      int `json:"sites"`
+	Icons      int `json:"icons"`
+}
+
+func tableColumns(ctx context.Context, db *sql.DB, table string) (map[string]bool, error) {
+	rows, e := db.QueryContext(ctx, "PRAGMA table_info("+table+")")
+	if e != nil {
+		return nil, e
+	}
+	defer rows.Close()
+	cols := map[string]bool{}
+	for rows.Next() {
+		var cid int
+		var name, ctype string
+		var notnull, pk int
+		var dflt sql.NullString
+		if e = rows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk); e != nil {
+			return nil, e
+		}
+		cols[name] = true
+	}
+	return cols, rows.Err()
+}
+
+func (s *Store) RestoreBackup(ctx context.Context, backupPath string) (RestoreResult, error) {
+	var res RestoreResult
+	src, e := sql.Open("sqlite", backupPath)
+	if e != nil {
+		return res, bad("无法打开备份文件", "file")
+	}
+	src.SetMaxOpenConns(1)
+	defer src.Close()
+
+	if _, e = src.ExecContext(ctx, "PRAGMA query_only=ON; PRAGMA busy_timeout=5000;"); e != nil {
+		return res, bad("备份文件无法读取或已损坏", "file")
+	}
+	var integrity string
+	if e = src.QueryRowContext(ctx, "PRAGMA integrity_check").Scan(&integrity); e != nil || integrity != "ok" {
+		return res, bad("备份文件已损坏，未通过完整性校验", "file")
+	}
+
+	// Verify schema_migrations compatibility so future incompatible backups are rejected safely.
+	migCols, e := tableColumns(ctx, src, "schema_migrations")
+	if e != nil || !migCols["version"] {
+		return res, bad("上传的文件不是有效的拾页数据库备份", "file")
+	}
+	entries, e := migrations.ReadDir("migrations")
+	if e != nil {
+		return res, e
+	}
+	known := map[string]bool{}
+	for _, f := range entries {
+		known[f.Name()] = true
+	}
+	mRows, e := src.QueryContext(ctx, "SELECT version FROM schema_migrations")
+	if e != nil {
+		return res, bad("无法读取备份结构版本", "file")
+	}
+	migCount := 0
+	for mRows.Next() {
+		var ver string
+		if e = mRows.Scan(&ver); e != nil {
+			mRows.Close()
+			return res, bad("无法读取备份结构版本", "file")
+		}
+		migCount++
+		if !known[ver] {
+			mRows.Close()
+			return res, bad("备份来自更高版本，请先升级应用后再恢复", "file")
+		}
+	}
+	mRows.Close()
+	if migCount == 0 {
+		return res, bad("上传的文件不是有效的拾页数据库备份", "file")
+	}
+
+	catCols, e := tableColumns(ctx, src, "categories")
+	if e != nil || !catCols["id"] || !catCols["name"] {
+		return res, bad("备份缺少分类数据表，无法恢复", "file")
+	}
+	siteCols, e := tableColumns(ctx, src, "sites")
+	if e != nil || !siteCols["id"] || !siteCols["url"] || !siteCols["category_id"] {
+		return res, bad("备份缺少网站数据表，无法恢复", "file")
+	}
+	setCols, e := tableColumns(ctx, src, "settings")
+	if e != nil || !setCols["name"] {
+		return res, bad("备份缺少站点设置表，无法恢复", "file")
+	}
+	iconCols, _ := tableColumns(ctx, src, "icon_assets")
+
+	// 1. Read categories
+	catIconTypeExpr := "'builtin'"
+	if catCols["icon_type"] {
+		catIconTypeExpr = "COALESCE(icon_type,'builtin')"
+	}
+	catIconValExpr := "''"
+	if catCols["icon_value"] {
+		catIconValExpr = "COALESCE(icon_value,'')"
+	}
+	cRows, e := src.QueryContext(ctx, fmt.Sprintf("SELECT id,COALESCE(parent_id,''),name,COALESCE(icon,''),%s,%s,sort_order,enabled,version FROM categories ORDER BY sort_order,id", catIconTypeExpr, catIconValExpr))
+	if e != nil {
+		return res, bad("读取备份中的分类数据失败", "file")
+	}
+	var cats []Category
+	for cRows.Next() {
+		var c Category
+		if e = cRows.Scan(&c.ID, &c.ParentID, &c.Name, &c.Icon, &c.IconType, &c.IconValue, &c.SortOrder, &c.Enabled, &c.Version); e != nil {
+			cRows.Close()
+			return res, bad("解析备份中的分类数据失败", "file")
+		}
+		if c.IconType == "" {
+			c.IconType = "builtin"
+		}
+		cats = append(cats, c)
+	}
+	if e = cRows.Err(); e != nil {
+		cRows.Close()
+		return res, bad("读取备份中的分类数据失败", "file")
+	}
+	cRows.Close()
+
+	// 2. Read sites
+	siteIconTypeExpr := "CASE WHEN COALESCE(icon,'')<>'' THEN 'builtin' ELSE 'text' END"
+	if siteCols["icon_type"] {
+		siteIconTypeExpr = "COALESCE(icon_type,'text')"
+	}
+	siteIconValExpr := "''"
+	if siteCols["icon_value"] {
+		siteIconValExpr = "COALESCE(icon_value,'')"
+	}
+	sRows, e := src.QueryContext(ctx, fmt.Sprintf("SELECT id,category_id,name,description,url,color,COALESCE(symbol,''),COALESCE(icon,''),COALESCE(tag,''),sort_order,status,version,%s,%s FROM sites ORDER BY sort_order,id", siteIconTypeExpr, siteIconValExpr))
+	if e != nil {
+		return res, bad("读取备份中的网站数据失败", "file")
+	}
+	var sites []Site
+	for sRows.Next() {
+		var v Site
+		if e = sRows.Scan(&v.ID, &v.CategoryID, &v.Name, &v.Description, &v.URL, &v.Color, &v.Symbol, &v.Icon, &v.Tag, &v.SortOrder, &v.Status, &v.Version, &v.IconType, &v.IconValue); e != nil {
+			sRows.Close()
+			return res, bad("解析备份中的网站数据失败", "file")
+		}
+		sites = append(sites, v)
+	}
+	if e = sRows.Err(); e != nil {
+		sRows.Close()
+		return res, bad("读取备份中的网站数据失败", "file")
+	}
+	sRows.Close()
+
+	// 3. Read icon_assets (optional in legacy backups)
+	type iconRow struct {
+		id          string
+		contentType string
+		content     []byte
+	}
+	var icons []iconRow
+	if iconCols["id"] && iconCols["content_type"] && iconCols["content"] {
+		iRows, e := src.QueryContext(ctx, "SELECT id,content_type,content FROM icon_assets")
+		if e != nil {
+			return res, bad("读取备份中的图标资产失败", "file")
+		}
+		for iRows.Next() {
+			var it iconRow
+			if e = iRows.Scan(&it.id, &it.contentType, &it.content); e != nil {
+				iRows.Close()
+				return res, bad("解析备份中的图标资产失败", "file")
+			}
+			icons = append(icons, it)
+		}
+		if e = iRows.Err(); e != nil {
+			iRows.Close()
+			return res, bad("读取备份中的图标资产失败", "file")
+		}
+		iRows.Close()
+	}
+
+	// 4. Read settings row
+	logoExpr := "''"
+	if setCols["logo"] {
+		logoExpr = "COALESCE(logo,'')"
+	}
+	widgetsExpr := "'{}'"
+	if setCols["widgets"] {
+		widgetsExpr = "COALESCE(widgets,'{}')"
+	}
+	var setName, setDesc, setFooter, setLogo, setWidgets string
+	if e = src.QueryRowContext(ctx, fmt.Sprintf("SELECT name,description,footer,%s,%s FROM settings WHERE id=1", logoExpr, widgetsExpr)).Scan(&setName, &setDesc, &setFooter, &setLogo, &setWidgets); e != nil {
+		return res, bad("备份缺少默认站点设置记录，无法恢复", "file")
+	}
+	decodedWidgets := decodeHeaderWidgets(setWidgets)
+	encodedWidgets, e := json.Marshal(decodedWidgets)
+	if e != nil {
+		return res, e
+	}
+
+	// Close backup DB handle cleanly before applying transaction to live DB.
+	_ = src.Close()
+
+	tx, e := s.DB.BeginTx(ctx, nil)
+	if e != nil {
+		return res, e
+	}
+	defer tx.Rollback()
+
+	if _, e = tx.ExecContext(ctx, "DELETE FROM sites"); e != nil {
+		return res, dbError(e)
+	}
+	if _, e = tx.ExecContext(ctx, "DELETE FROM categories WHERE parent_id IS NOT NULL"); e != nil {
+		return res, dbError(e)
+	}
+	if _, e = tx.ExecContext(ctx, "DELETE FROM categories"); e != nil {
+		return res, dbError(e)
+	}
+	if _, e = tx.ExecContext(ctx, "DELETE FROM icon_assets"); e != nil {
+		return res, dbError(e)
+	}
+
+	// Insert top-level categories first, then subcategories to satisfy self-FK.
+	for _, passChild := range []bool{false, true} {
+		for _, c := range cats {
+			if (c.ParentID != "") != passChild {
+				continue
+			}
+			if _, e = tx.ExecContext(ctx, "INSERT INTO categories(id,parent_id,name,icon,icon_type,icon_value,sort_order,enabled,version) VALUES(?,NULLIF(?,''),?,?,?,?,?,?,?)",
+				c.ID, c.ParentID, c.Name, c.Icon, c.IconType, c.IconValue, c.SortOrder, c.Enabled, c.Version); e != nil {
+				return res, bad("备份中的分类数据存在冲突或外键异常，已中止恢复", "file")
+			}
+		}
+	}
+	for _, v := range sites {
+		if _, e = tx.ExecContext(ctx, "INSERT INTO sites(id,category_id,name,description,url,color,symbol,icon,tag,sort_order,status,version,icon_type,icon_value) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+			v.ID, v.CategoryID, v.Name, v.Description, v.URL, v.Color, v.Symbol, v.Icon, v.Tag, v.SortOrder, v.Status, v.Version, v.IconType, v.IconValue); e != nil {
+			return res, bad("备份中的网站数据存在冲突或无效关联，已中止恢复", "file")
+		}
+	}
+	for _, it := range icons {
+		if _, e = tx.ExecContext(ctx, "INSERT INTO icon_assets(id,content_type,content) VALUES(?,?,?)", it.id, it.contentType, it.content); e != nil {
+			return res, bad("备份中的图标资产写入失败，已中止恢复", "file")
+		}
+	}
+	if _, e = tx.ExecContext(ctx, "UPDATE settings SET name=?,description=?,footer=?,logo=?,widgets=?,version=version+1 WHERE id=1",
+		setName, setDesc, setFooter, setLogo, string(encodedWidgets)); e != nil {
+		return res, dbError(e)
+	}
+	if e = tx.Commit(); e != nil {
+		return res, e
+	}
+	return RestoreResult{Categories: len(cats), Sites: len(sites), Icons: len(icons)}, nil
+}

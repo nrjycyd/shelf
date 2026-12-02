@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import * as D from "@radix-ui/react-dialog";
 import {
-  Layers,
   Globe,
   FolderTree,
   Puzzle,
@@ -22,7 +21,7 @@ import {
   LoaderCircle,
 } from "lucide-react";
 import { api, ApiError, json, setCSRF } from "../lib/api";
-import { applySiteFavicon, BrandLogo } from "../lib/icons";
+import { applySiteFavicon, BrandLogo, ShelfLogoMark } from "../lib/icons";
 import {
   applyThemeAttributes,
   nextTheme,
@@ -354,7 +353,7 @@ export function Admin() {
   if (checking)
     return (
       <div className="admin-splash" role="status">
-        <Layers size={26} />
+        <ShelfLogoMark size={40} animated />
         <span>正在打开管理后台…</span>
       </div>
     );
@@ -747,12 +746,12 @@ function Login({
   return (
     <div className="admin-login">
       <a href="/" className="admin-login-brand">
-        <Layers size={22} />
+        <ShelfLogoMark size={24} animated={false} />
         拾页
       </a>
       <div className="admin-login-panel">
-        <div className="admin-login-mark">
-          <Layers size={24} strokeWidth={1.6} />
+        <div className="admin-login-mark is-shelf-mark">
+          <ShelfLogoMark animated />
         </div>
         <h1>管理工作台登录</h1>
         <p>登录后可高效维护网站、分类与站点配置。</p>

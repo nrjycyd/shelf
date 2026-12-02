@@ -260,7 +260,15 @@ func (a *Server) Handler() http.Handler {
 			a.fail(w, e)
 			return
 		}
-		respond(w, 200, map[string]any{"version": Version, "migration": migration, "database": "SQLite", "status": "运行正常"})
+		dockerVersion, inDocker := ResolveDockerVersion()
+		respond(w, 200, map[string]any{
+			"version":       Version,
+			"dockerVersion": dockerVersion,
+			"inDocker":      inDocker,
+			"migration":     migration,
+			"database":      "SQLite",
+			"status":        "运行正常",
+		})
 	}))
 	mux.HandleFunc("POST /api/v1/admin/backup", a.protected(func(w http.ResponseWriter, r *http.Request) {
 		dest := filepath.Join(a.Config.DataDir, "backup-"+randomToken(16)+".db")
@@ -272,6 +280,96 @@ func (a *Server) Handler() http.Handler {
 		w.Header().Set("Content-Type", "application/vnd.sqlite3")
 		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="shelf-%s.db"`, time.Now().UTC().Format("20060102-150405")))
 		http.ServeFile(w, r, dest)
+	}))
+	mux.HandleFunc("POST /api/v1/admin/restore", a.protected(func(w http.ResponseWriter, r *http.Request) {
+		if !a.Limiter.allow(r) {
+			w.Header().Set("Retry-After", "900")
+			a.fail(w, &Problem{429, "尝试次数过多，请 15 分钟后重试", ""})
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 64<<20)
+		if e := r.ParseMultipartForm(8 << 20); e != nil {
+			a.fail(w, bad("请上传有效的数据库备份文件（不超过 64 MB）", "file"))
+			return
+		}
+		defer r.MultipartForm.RemoveAll()
+
+		who, e := a.identity(r)
+		if e != nil {
+			a.fail(w, &Problem{401, "请先登录管理后台", ""})
+			return
+		}
+		if e := a.verifyAdminPassword(r, who.Username, r.FormValue("password")); e != nil {
+			a.fail(w, e)
+			return
+		}
+		file, _, e := r.FormFile("file")
+		if e != nil {
+			a.fail(w, bad("请选择要恢复的数据库备份文件", "file"))
+			return
+		}
+		defer file.Close()
+
+		header := make([]byte, 16)
+		if _, e := io.ReadFull(file, header); e != nil || string(header) != "SQLite format 3\x00" {
+			a.fail(w, bad("上传的文件不是有效的 SQLite 数据库备份", "file"))
+			return
+		}
+		tmpPath := filepath.Join(a.Config.DataDir, "restore-"+randomToken(16)+".db")
+		defer os.Remove(tmpPath)
+		dst, e := os.OpenFile(tmpPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+		if e != nil {
+			a.fail(w, e)
+			return
+		}
+		if _, e := dst.Write(header); e != nil {
+			dst.Close()
+			a.fail(w, e)
+			return
+		}
+		if _, e := io.Copy(dst, file); e != nil {
+			dst.Close()
+			a.fail(w, bad("读取备份文件失败，请重试", "file"))
+			return
+		}
+		if e := dst.Close(); e != nil {
+			a.fail(w, e)
+			return
+		}
+		out, e := a.Store.RestoreBackup(r.Context(), tmpPath)
+		if e != nil {
+			a.fail(w, e)
+			return
+		}
+		respond(w, 200, out)
+	}))
+	mux.HandleFunc("POST /api/v1/admin/reset", a.protected(func(w http.ResponseWriter, r *http.Request) {
+		if !a.Limiter.allow(r) {
+			w.Header().Set("Retry-After", "900")
+			a.fail(w, &Problem{429, "尝试次数过多，请 15 分钟后重试", ""})
+			return
+		}
+		var in struct {
+			Password string `json:"password"`
+		}
+		if e := decode(w, r, &in); e != nil {
+			a.fail(w, e)
+			return
+		}
+		who, e := a.identity(r)
+		if e != nil {
+			a.fail(w, &Problem{401, "请先登录管理后台", ""})
+			return
+		}
+		if e := a.verifyAdminPassword(r, who.Username, in.Password); e != nil {
+			a.fail(w, e)
+			return
+		}
+		if e := a.Store.ResetData(r.Context()); e != nil {
+			a.fail(w, e)
+			return
+		}
+		respond(w, 200, map[string]bool{"ok": true})
 	}))
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		respond(w, 404, map[string]string{"message": "接口不存在"})

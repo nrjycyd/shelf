@@ -80,3 +80,16 @@ export async function fetchSiteIcon(url: string) {
     json("POST", { url }),
   );
 }
+
+export async function restoreBackup(file: File, password: string) {
+  const body = new FormData();
+  body.append("file", file);
+  body.append("password", password);
+  return api<{ categories: number; sites: number; icons: number }>(
+    "/admin/restore",
+    {
+      method: "POST",
+      body,
+    },
+  );
+}
