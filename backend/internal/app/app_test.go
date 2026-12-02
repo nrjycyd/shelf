@@ -157,6 +157,9 @@ func TestCatalogVisibilityValidationAndConflicts(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
+	if _, e = s.SaveSite(ctx, Site{Name: "NoDesc", Description: "", URL: "https://nodesc.example.test/", CategoryID: parent.ID, Color: "#123456", Status: "published"}, true); e != nil {
+		t.Fatalf("empty description should be allowed: %v", e)
+	}
 	if _, e = s.SaveSite(ctx, fresh, true); e == nil {
 		t.Fatal("accepted duplicate URL")
 	}

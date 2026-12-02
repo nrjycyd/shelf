@@ -130,7 +130,7 @@ export function SiteCard({
             <span>{site.name}</span>
             {site.tag && <span className="site-tag">{site.tag}</span>}
           </div>
-          <p title={site.description}>{site.description}</p>
+          {site.description && <p title={site.description}>{site.description}</p>}
           <span className="site-list-domain">{domain}</span>
         </div>
       </a>

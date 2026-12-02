@@ -109,7 +109,9 @@ export function CommandPalette({
                 <SiteIcon site={site} small />
                 <div className="cmd-item-info">
                   <div className="cmd-item-name">{site.name}</div>
-                  <div className="cmd-item-desc">{site.description}</div>
+                  {site.description && (
+                    <div className="cmd-item-desc">{site.description}</div>
+                  )}
                 </div>
                 <span className="cmd-item-domain">{siteDomain(site.url)}</span>
               </button>
