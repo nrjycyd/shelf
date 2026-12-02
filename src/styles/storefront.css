@@ -711,8 +711,8 @@ main {
   left: 0;
   z-index: 0;
   border-radius: 6.5px;
-  background: var(--primary);
-  box-shadow: var(--primary-glow);
+  background: var(--card);
+  box-shadow: var(--shadow-pill);
   pointer-events: none;
   opacity: 0;
 }
@@ -1289,7 +1289,7 @@ main {
 }
 
 .adaptive-tabs button.selected {
-  color: var(--primary-fg);
+  color: var(--accent-text);
   font-weight: 600;
 }
 
