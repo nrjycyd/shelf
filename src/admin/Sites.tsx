@@ -1154,8 +1154,9 @@ export function SiteEditor({
           );
         }}
       >
-        <fieldset className="admin-editor-body" disabled={busy || uploading}>
-          <h3>基本信息</h3>
+        <div className="admin-editor-body">
+          <fieldset className="admin-editor-fieldset" disabled={busy}>
+            <h3>基本信息</h3>
           <label>
             网站名称
             <input
@@ -1276,7 +1277,8 @@ export function SiteEditor({
               {issue.message}
             </p>
           )}
-        </fieldset>
+          </fieldset>
+        </div>
         <div className="admin-editor-footer">
           <button
             type="button"

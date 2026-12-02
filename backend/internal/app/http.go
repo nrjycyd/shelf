@@ -206,6 +206,18 @@ func (a *Server) Handler() http.Handler {
 		}
 		respond(w, 200, map[string]bool{"ok": true})
 	}))
+	mux.HandleFunc("POST /api/v1/admin/categories/batch", a.protected(func(w http.ResponseWriter, r *http.Request) {
+		var b Batch
+		if e := decode(w, r, &b); e != nil {
+			a.fail(w, e)
+			return
+		}
+		if e := a.Store.BatchCategories(r.Context(), b); e != nil {
+			a.fail(w, e)
+			return
+		}
+		respond(w, 200, map[string]bool{"ok": true})
+	}))
 	mux.HandleFunc("POST /api/v1/admin/categories/reorder", a.protected(func(w http.ResponseWriter, r *http.Request) {
 		var b CategoryOrder
 		if e := decode(w, r, &b); e != nil {

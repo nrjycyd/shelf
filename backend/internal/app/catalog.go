@@ -239,6 +239,145 @@ func (s *Store) DeleteCategory(ctx context.Context, id string, version int) erro
 	return changed(s.DB.ExecContext(ctx, "DELETE FROM categories WHERE id=? AND version=?", id, version))
 }
 
+func (s *Store) BatchCategories(ctx context.Context, b Batch) error {
+	if len(b.Items) < 1 || len(b.Items) > 500 {
+		return bad("请选择 1–500 条分类", "items")
+	}
+	if b.Action != "delete" && b.Action != "show" && b.Action != "hide" && b.Action != "move" {
+		return bad("操作无效", "action")
+	}
+	tx, e := s.DB.BeginTx(ctx, nil)
+	if e != nil {
+		return e
+	}
+	defer tx.Rollback()
+
+	seen := map[string]bool{}
+	for _, v := range b.Items {
+		if v.ID == "" {
+			return bad("分类标识不能为空", "items")
+		}
+		if seen[v.ID] {
+			return bad("重复的分类记录", "items")
+		}
+		seen[v.ID] = true
+	}
+
+	switch b.Action {
+	case "show", "hide":
+		enabled := 0
+		if b.Action == "show" {
+			enabled = 1
+		}
+		for _, v := range b.Items {
+			result, err := tx.Exec("UPDATE categories SET enabled=?,version=version+1 WHERE id=? AND version=?", enabled, v.ID, v.Version)
+			if err = changed(result, err); err != nil {
+				return err
+			}
+		}
+	case "move":
+		if b.ParentID == "" {
+			return bad("请选择目标一级分类", "parentId")
+		}
+		var targetParent sql.NullString
+		e = tx.QueryRow("SELECT parent_id FROM categories WHERE id=?", b.ParentID).Scan(&targetParent)
+		if errors.Is(e, sql.ErrNoRows) {
+			return bad("目标一级分类不存在", "parentId")
+		}
+		if e != nil {
+			return e
+		}
+		if targetParent.Valid {
+			return bad("仅支持迁移到一级分类下", "parentId")
+		}
+		var nextOrder int
+		if e = tx.QueryRow("SELECT COALESCE(MAX(sort_order),-1)+1 FROM categories WHERE parent_id=?", b.ParentID).Scan(&nextOrder); e != nil {
+			return e
+		}
+		for _, v := range b.Items {
+			if v.ID == b.ParentID {
+				return bad("分类不能迁移到自己名下", "parentId")
+			}
+			var childCount int
+			if e = tx.QueryRow("SELECT COUNT(*) FROM categories WHERE parent_id=?", v.ID).Scan(&childCount); e != nil {
+				return e
+			}
+			if childCount > 0 {
+				return bad("包含子分类的一级分类不能降级迁移", "items")
+			}
+			result, err := tx.Exec("UPDATE categories SET parent_id=?,sort_order=?,version=version+1 WHERE id=? AND version=?", b.ParentID, nextOrder, v.ID, v.Version)
+			if err = changed(result, err); err != nil {
+				return err
+			}
+			nextOrder++
+		}
+	case "delete":
+		// Verify all explicitly selected items exist with matching versions.
+		selectedIDs := make([]string, 0, len(b.Items))
+		for _, v := range b.Items {
+			var curVer int
+			err := tx.QueryRow("SELECT version FROM categories WHERE id=?", v.ID).Scan(&curVer)
+			if errors.Is(err, sql.ErrNoRows) || (err == nil && curVer != v.Version) {
+				return conflict("部分分类已被修改或删除，请刷新后重试")
+			}
+			if err != nil {
+				return err
+			}
+			selectedIDs = append(selectedIDs, v.ID)
+		}
+
+		// Cascade collect all child categories belonging to any selected parent.
+		allIDs := map[string]bool{}
+		for _, id := range selectedIDs {
+			allIDs[id] = true
+		}
+		for _, id := range selectedIDs {
+			rows, err := tx.Query("SELECT id FROM categories WHERE parent_id=?", id)
+			if err != nil {
+				return err
+			}
+			for rows.Next() {
+				var childID string
+				if err = rows.Scan(&childID); err != nil {
+					rows.Close()
+					return err
+				}
+				allIDs[childID] = true
+			}
+			if err = rows.Err(); err != nil {
+				rows.Close()
+				return err
+			}
+			rows.Close()
+		}
+
+		// Reject if any category in the deletion set still has sites attached.
+		for id := range allIDs {
+			var siteCount int
+			if err := tx.QueryRow("SELECT COUNT(*) FROM sites WHERE category_id=?", id).Scan(&siteCount); err != nil {
+				return err
+			}
+			if siteCount > 0 {
+				return conflict("所选分类（含下属子分类）下仍有网站，请先迁移或删除网站后再删除")
+			}
+		}
+
+		// Delete subcategories first, then top-level categories to respect FK constraints.
+		for id := range allIDs {
+			if _, err := tx.Exec("DELETE FROM categories WHERE id=? AND parent_id IS NOT NULL", id); err != nil {
+				return dbError(err)
+			}
+		}
+		for id := range allIDs {
+			if _, err := tx.Exec("DELETE FROM categories WHERE id=?", id); err != nil {
+				return dbError(err)
+			}
+		}
+	}
+
+	return tx.Commit()
+}
+
 type CategoryOrder struct {
 	Groups []Batch `json:"groups"`
 }
