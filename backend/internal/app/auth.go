@@ -200,3 +200,21 @@ func (s *Store) ConfigureAdmin(username, password string) error {
 	}
 	return s.ResetAdmin(username, password)
 }
+
+func (a *Server) verifyAdminPassword(r *http.Request, username, password string) error {
+	if password == "" {
+		return bad("请输入管理员密码", "password")
+	}
+	var hash string
+	e := a.Store.DB.QueryRowContext(r.Context(), "SELECT password_hash FROM users WHERE username=?", username).Scan(&hash)
+	if e != nil && e != sql.ErrNoRows {
+		return e
+	}
+	if e == sql.ErrNoRows {
+		hash = a.DummyHash
+	}
+	if e == sql.ErrNoRows || bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) != nil {
+		return &Problem{403, "管理员密码不正确", "password"}
+	}
+	return nil
+}

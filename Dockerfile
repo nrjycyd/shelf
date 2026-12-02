@@ -10,11 +10,12 @@ RUN npm run build
 FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS backend
 ARG TARGETOS=linux
 ARG TARGETARCH
+ARG SHELF_DOCKER_VERSION=
 WORKDIR /build
 COPY backend/go.mod backend/go.sum ./
 RUN go mod download
 COPY backend/ ./
-RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/shelf ./cmd/shelf
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w -X 'shelf/backend/internal/app.DockerVersion=${SHELF_DOCKER_VERSION}'" -o /out/shelf ./cmd/shelf
 
 FROM alpine:3.24 AS runtime
 RUN apk add --no-cache ca-certificates && mkdir -p /data /app/web

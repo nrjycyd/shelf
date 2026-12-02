@@ -65,6 +65,18 @@
   padding: 0;
 }
 
+.is-shelf-mark {
+  background: transparent !important;
+  box-shadow: 0 6px 16px -5px rgba(10, 26, 82, 0.45) !important;
+  overflow: hidden;
+  padding: 0;
+}
+
+:root.dark .is-shelf-mark {
+  box-shadow: 0 6px 18px -4px rgba(0, 0, 0, 0.65),
+    0 0 16px -6px rgba(104, 154, 255, 0.32) !important;
+}
+
 .shelf-brand-logo-img {
   display: block;
   width: 100%;
@@ -76,6 +88,12 @@
 .shelf-brand-inline-img {
   display: inline-block;
   object-fit: contain;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+
+.shelf-brand-inline-svg {
+  display: inline-block;
   border-radius: 4px;
   flex-shrink: 0;
 }

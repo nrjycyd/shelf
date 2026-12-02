@@ -5,10 +5,34 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
 const Version = "0.2.1"
+
+// DockerVersion may be injected at build time via -ldflags.
+var DockerVersion = ""
+
+func ResolveDockerVersion() (string, bool) {
+	platform := runtime.GOOS + "/" + runtime.GOARCH
+	v := strings.TrimSpace(os.Getenv("SHELF_DOCKER_VERSION"))
+	if v == "" {
+		v = strings.TrimSpace(DockerVersion)
+	}
+	_, statErr := os.Stat("/.dockerenv")
+	inDocker := statErr == nil || v != ""
+	if v != "" {
+		if strings.Contains(v, "(") {
+			return v, true
+		}
+		return fmt.Sprintf("%s (%s)", v, platform), true
+	}
+	if inDocker {
+		return fmt.Sprintf("Docker (%s)", platform), true
+	}
+	return fmt.Sprintf("非容器运行 (%s)", platform), false
+}
 
 type Config struct {
 	Address, DataDir, WebDir, PublicURL string
