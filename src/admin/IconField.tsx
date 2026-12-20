@@ -3,9 +3,11 @@ import {
   ArrowUpRight,
   Download,
   LoaderCircle,
+  Sparkles,
   Upload,
 } from "lucide-react";
 import { ApiError, fetchSiteIcon, uploadIcon } from "../lib/api";
+import { hasCuratedIconForURL } from "../lib/curatedIcons";
 import { iconMap } from "../lib/icons";
 import type { Site } from "../lib/types";
 import { FieldError } from "./Admin";
@@ -106,6 +108,7 @@ export function IconField({
   };
 
   const canFetch = /^https?:\/\/[^/\s]+/i.test(form.url.trim());
+  const hasCurated = canFetch && hasCuratedIconForURL(form.url);
 
   return (
     <>
@@ -152,9 +155,11 @@ export function IconField({
             </div>
             <div className="admin-field-foot-meta">
               <span className="admin-field-hint">
-                {canFetch
-                  ? "优先匹配高清图标库（自动适配暗色），未命中时回退圆形网站图标；也可点击缓存到本地"
-                  : "请先在上方填写完整的 http(s) 网址"}
+                {hasCurated
+                  ? "已命中高清策展矢量库（无框直出 + 自动适配暗色），无需再缓存位图"
+                  : canFetch
+                    ? "未命中策展库时回退圆形网站图标，也可点击缓存到本地数据库"
+                    : "请先在上方填写完整的 http(s) 网址"}
               </span>
             </div>
           </>
@@ -244,6 +249,17 @@ export function IconField({
               <span className="admin-field-hint">
                 支持 PNG / JPG / WebP（≤2 MB），随数据库备份
               </span>
+              {hasCurated && (
+                <button
+                  type="button"
+                  className="admin-field-ext"
+                  disabled={uploading || fetching}
+                  onClick={() => switchMode("favicon")}
+                >
+                  <Sparkles size={12} />
+                  切换高清策展图标
+                </button>
+              )}
               {canFetch && (
                 <button
                   type="button"

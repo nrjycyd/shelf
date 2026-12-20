@@ -40,6 +40,10 @@ const CURATED_DOMAIN_ICONS: Record<string, CuratedIconRule> = {
     iconify: "logos:google-icon",
     dashboard: "google",
   },
+  "google.cn": {
+    iconify: "logos:google-icon",
+    dashboard: "google",
+  },
   "google.com.hk": {
     iconify: "logos:google-icon",
     dashboard: "google",
@@ -99,14 +103,16 @@ const CURATED_DOMAIN_ICONS: Record<string, CuratedIconRule> = {
     preferDashboard: true,
   },
   "bing.com": {
-    dashboard: "bing",
     iconify: "logos:bing",
-    preferDashboard: true,
+    dashboard: "bing",
   },
   "cn.bing.com": {
-    dashboard: "bing",
     iconify: "logos:bing",
-    preferDashboard: true,
+    dashboard: "bing",
+  },
+  "bing.cn": {
+    iconify: "logos:bing",
+    dashboard: "bing",
   },
   "duckduckgo.com": {
     dashboard: "duckduckgo",
@@ -155,20 +161,18 @@ const CURATED_DOMAIN_ICONS: Record<string, CuratedIconRule> = {
     dashboard: "bilibili",
   },
   "tiktok.com": {
-    dashboard: "tiktok",
-    dashboardDark: "tiktok-light",
     iconify: "logos:tiktok-icon",
     iconifyDark: "simple-icons:tiktok",
     darkColor: "#f1f3f7",
-    preferDashboard: true,
+    dashboard: "tiktok",
+    dashboardDark: "tiktok-light",
   },
   "douyin.com": {
-    dashboard: "tiktok",
-    dashboardDark: "tiktok-light",
     iconify: "logos:tiktok-icon",
     iconifyDark: "simple-icons:tiktok",
     darkColor: "#f1f3f7",
-    preferDashboard: true,
+    dashboard: "tiktok",
+    dashboardDark: "tiktok-light",
   },
   "netflix.com": {
     iconify: "logos:netflix-icon",
@@ -745,6 +749,16 @@ export function matchCuratedIconRule(hostname: string): CuratedIconRule | null {
     }
   }
   return null;
+}
+
+export function hasCuratedIconForURL(rawUrl?: string): boolean {
+  try {
+    const u = new URL((rawUrl || "").trim());
+    if (!["http:", "https:"].includes(u.protocol) || !u.hostname) return false;
+    return matchCuratedIconRule(u.hostname) !== null;
+  } catch {
+    return false;
+  }
 }
 
 /**
