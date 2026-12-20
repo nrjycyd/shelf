@@ -1,5 +1,7 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { LucideIcon } from "lucide-react";
+import { curatedIconURLs } from "./curatedIcons";
+import { useIsDarkMode } from "./theme";
 import "./icons.css";
 import {
   Compass,
@@ -51,6 +53,42 @@ export type GraphicSite = {
   iconValue?: string;
 };
 
+export type IconCandidate = {
+  url: string;
+  mode: "curated" | "avatar" | "badge-icon";
+};
+
+export type AvatarImageTone =
+  | "default"
+  | "opaque"
+  | "opaque-light"
+  | "transparent"
+  | "transparent-dark"
+  | "transparent-dark-mono";
+
+export type ResolvedIconVisual = {
+  mode: "curated" | "avatar" | "badge";
+  avatarTone?: AvatarImageTone;
+};
+
+const COLORFUL_ICONIFY_PREFIXES = new Set([
+  "logos",
+  "flat-color-icons",
+  "twemoji",
+  "fluent-emoji",
+  "fluent-emoji-flat",
+  "noto",
+  "vscode-icons",
+  "skill-icons",
+  "catppuccin",
+  "devicon",
+  "circle-flags",
+  "flag",
+  "emojione",
+  "openmoji",
+  "streamline-emojis",
+]);
+
 export function isIconifyName(value: string) {
   return (
     /^[a-z0-9]+(?:-[a-z0-9]+)*:[a-z0-9]+(?:-[a-z0-9]+)*$/i.test(value.trim()) &&
@@ -58,27 +96,202 @@ export function isIconifyName(value: string) {
   );
 }
 
-export function iconImageCandidates(site: GraphicSite): string[] {
+export function isColorfulIconify(value: string) {
+  if (!isIconifyName(value)) return false;
+  const prefix = value.trim().toLowerCase().split(":")[0];
+  return COLORFUL_ICONIFY_PREFIXES.has(prefix);
+}
+
+function parseHexRGB(hex: string): [number, number, number] | null {
+  const clean = (hex || "").trim().replace(/^#/, "");
+  if (/^[0-9a-f]{3}$/i.test(clean)) {
+    return [
+      parseInt(clean[0] + clean[0], 16),
+      parseInt(clean[1] + clean[1], 16),
+      parseInt(clean[2] + clean[2], 16),
+    ];
+  }
+  if (/^[0-9a-f]{6}$/i.test(clean)) {
+    return [
+      parseInt(clean.slice(0, 2), 16),
+      parseInt(clean.slice(2, 4), 16),
+      parseInt(clean.slice(4, 6), 16),
+    ];
+  }
+  return null;
+}
+
+function toHexRGB(r: number, g: number, b: number): string {
+  const clamp = (n: number) =>
+    Math.max(0, Math.min(255, Math.round(n)))
+      .toString(16)
+      .padStart(2, "0");
+  return `#${clamp(r)}${clamp(g)}${clamp(b)}`;
+}
+
+function relativeLuminance(r: number, g: number, b: number): number {
+  return (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+}
+
+/**
+ * Ensures brand badge ink stays legible on dark cards (e.g. GitHub #292c32, Vercel #17191d).
+ */
+export function adaptiveBadgeColor(color: string, isDark: boolean): string {
+  const rgb = parseHexRGB(color);
+  if (!rgb) return isDark ? "#dce3f0" : color;
+  const [r, g, b] = rgb;
+  const lum = relativeLuminance(r, g, b);
+  if (isDark) {
+    if (lum < 0.24) {
+      // Very dark neutral/brand colors -> lift cleanly toward soft light ink
+      const mix = 0.78;
+      return toHexRGB(
+        r + (236 - r) * mix,
+        g + (240 - g) * mix,
+        b + (248 - b) * mix,
+      );
+    }
+    if (lum < 0.45) {
+      const mix = 0.4;
+      return toHexRGB(
+        r + (244 - r) * mix,
+        g + (246 - g) * mix,
+        b + (252 - b) * mix,
+      );
+    }
+    return color;
+  }
+  if (lum > 0.82) {
+    return toHexRGB(r * 0.58, g * 0.58, b * 0.58);
+  }
+  return color;
+}
+
+const imageToneCache = new Map<string, AvatarImageTone>();
+
+function probeSameOriginImageTone(
+  img: HTMLImageElement,
+  src: string,
+): AvatarImageTone {
+  const cached = imageToneCache.get(src);
+  if (cached) return cached;
+  if (!src.startsWith("/")) return "default";
+
+  try {
+    const size = 16;
+    const canvas = document.createElement("canvas");
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    if (!ctx) return "default";
+    ctx.drawImage(img, 0, 0, size, size);
+    const data = ctx.getImageData(0, 0, size, size).data;
+
+    const corners = [
+      [0, 0],
+      [size - 1, 0],
+      [0, size - 1],
+      [size - 1, size - 1],
+      [1, 1],
+      [size - 2, 1],
+      [1, size - 2],
+      [size - 2, size - 2],
+    ];
+    let opaqueCorners = 0;
+    let cornerLumSum = 0;
+    for (const [x, y] of corners) {
+      const idx = (y * size + x) * 4;
+      const a = data[idx + 3];
+      if (a > 210) {
+        opaqueCorners++;
+        cornerLumSum += relativeLuminance(
+          data[idx],
+          data[idx + 1],
+          data[idx + 2],
+        );
+      }
+    }
+
+    let tone: AvatarImageTone;
+    if (opaqueCorners >= 6) {
+      const avgCornerLum = cornerLumSum / opaqueCorners;
+      tone = avgCornerLum > 0.85 ? "opaque-light" : "opaque";
+    } else {
+      let visiblePixels = 0;
+      let lumSum = 0;
+      let satSum = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        const a = data[i + 3];
+        if (a < 80) continue;
+        const r = data[i];
+        const g = data[i + 1];
+        const b = data[i + 2];
+        const max = Math.max(r, g, b);
+        const min = Math.min(r, g, b);
+        visiblePixels++;
+        lumSum += relativeLuminance(r, g, b);
+        satSum += max === 0 ? 0 : (max - min) / max;
+      }
+      if (visiblePixels > 0) {
+        const avgLum = lumSum / visiblePixels;
+        const avgSat = satSum / visiblePixels;
+        if (avgLum < 0.24 && avgSat < 0.22) {
+          tone = "transparent-dark-mono";
+        } else if (avgLum < 0.34) {
+          tone = "transparent-dark";
+        } else {
+          tone = "transparent";
+        }
+      } else {
+        tone = "transparent";
+      }
+    }
+    imageToneCache.set(src, tone);
+    return tone;
+  } catch {
+    return "default";
+  }
+}
+
+export function iconImageCandidates(
+  site: GraphicSite,
+  isDark = false,
+): IconCandidate[] {
   const type = site.iconType || (site.icon ? "builtin" : "favicon");
   const value = (site.iconValue || "").trim();
 
   if (type === "iconify" && isIconifyName(value)) {
     const [prefix, name] = value.toLowerCase().split(":");
+    if (isColorfulIconify(value)) {
+      return [
+        {
+          url: `https://api.iconify.design/${prefix}/${name}.svg?height=64`,
+          mode: "curated",
+        },
+      ];
+    }
+    const ink = adaptiveBadgeColor(site.color, isDark);
     return [
-      `https://api.iconify.design/${prefix}/${name}.svg?height=64&color=${encodeURIComponent(site.color)}`,
+      {
+        url: `https://api.iconify.design/${prefix}/${name}.svg?height=64&color=${encodeURIComponent(ink)}`,
+        mode: "badge-icon",
+      },
     ];
   }
 
   if (type === "image") {
-    if (/^\/api\/v1\/icons\/[a-f0-9]{64}$/.test(value)) return [value];
+    if (/^\/api\/v1\/icons\/[a-f0-9]{64}$/.test(value)) {
+      return [{ url: value, mode: "avatar" }];
+    }
     try {
       const url = new URL(value);
       if (
         ["http:", "https:"].includes(url.protocol) &&
         !url.username &&
         !url.password
-      )
-        return [url.href];
+      ) {
+        return [{ url: url.href, mode: "avatar" }];
+      }
     } catch {}
     return [];
   }
@@ -87,17 +300,24 @@ export function iconImageCandidates(site: GraphicSite): string[] {
     try {
       const url = new URL(site.url || "");
       if (["http:", "https:"].includes(url.protocol) && url.hostname) {
-        const list: string[] = [];
+        const list: IconCandidate[] = [];
         const isLocal =
           url.hostname === "localhost" ||
           /^\d{1,3}(\.\d{1,3}){3}$/.test(url.hostname) ||
           url.hostname.includes(":");
         if (!isLocal) {
-          list.push(
-            `https://favicon.im/${encodeURIComponent(url.hostname)}?larger=true`,
-          );
+          for (const curated of curatedIconURLs(url.hostname, isDark)) {
+            list.push({ url: curated, mode: "curated" });
+          }
+          list.push({
+            url: `https://favicon.im/${encodeURIComponent(url.hostname)}?larger=true`,
+            mode: "avatar",
+          });
         }
-        list.push(new URL("/favicon.ico", url).href);
+        list.push({
+          url: new URL("/favicon.ico", url).href,
+          mode: "avatar",
+        });
         return list;
       }
     } catch {}
@@ -108,15 +328,20 @@ export function iconImageCandidates(site: GraphicSite): string[] {
 
 export function SiteGraphic({
   site,
-  size = 19,
-  onImageState,
+  size = 18,
+  isDark = false,
+  onVisualChange,
 }: {
   site: GraphicSite;
   size?: number;
-  onImageState?: (loaded: boolean) => void;
+  isDark?: boolean;
+  onVisualChange?: (visual: ResolvedIconVisual) => void;
 }) {
-  const candidates = iconImageCandidates(site);
-  const candidatesKey = candidates.join("|");
+  const candidates = useMemo(
+    () => iconImageCandidates(site, isDark),
+    [site.iconType, site.iconValue, site.icon, site.url, site.color, isDark],
+  );
+  const candidatesKey = candidates.map((c) => `${c.mode}:${c.url}`).join("|");
   const [attempt, setAttempt] = useState(0);
   const [loadedSrc, setLoadedSrc] = useState("");
   const imgRef = useRef<HTMLImageElement>(null);
@@ -125,20 +350,37 @@ export function SiteGraphic({
     setAttempt(0);
   }, [candidatesKey]);
 
-  const source = candidates[attempt] || "";
+  const current = candidates[attempt];
+  const source = current?.url || "";
+
+  const reportLoaded = useCallback(
+    (img: HTMLImageElement, cand: IconCandidate) => {
+      setLoadedSrc(cand.url);
+      if (cand.mode === "curated") {
+        onVisualChange?.({ mode: "curated" });
+      } else if (cand.mode === "badge-icon") {
+        onVisualChange?.({ mode: "badge" });
+      } else {
+        const tone = probeSameOriginImageTone(img, cand.url);
+        onVisualChange?.({ mode: "avatar", avatarTone: tone });
+      }
+    },
+    [onVisualChange],
+  );
 
   useEffect(() => {
     const img = imgRef.current;
-    if (source && img && img.complete && img.naturalWidth > 0) {
-      setLoadedSrc(source);
-      onImageState?.(true);
+    if (current && img && img.complete && img.naturalWidth > 0) {
+      reportLoaded(img, current);
+    } else if (!current) {
+      onVisualChange?.({ mode: "badge" });
     }
-  }, [source, onImageState]);
+  }, [current, reportLoaded, onVisualChange]);
 
   const type = site.iconType || (site.icon ? "builtin" : "favicon");
   const Icon = typeof site.icon === "string" ? getIcon(site.icon) : site.icon;
 
-  if (source) {
+  if (current && source) {
     return (
       <img
         ref={imgRef}
@@ -155,19 +397,18 @@ export function SiteGraphic({
           const next = attempt + 1;
           setAttempt(next);
           if (next >= candidates.length) {
-            onImageState?.(false);
+            onVisualChange?.({ mode: "badge" });
           }
         }}
-        onLoad={() => {
-          setLoadedSrc(source);
-          onImageState?.(true);
+        onLoad={(e) => {
+          reportLoaded(e.currentTarget, current);
         }}
       />
     );
   }
 
   if (type === "builtin" && Icon) {
-    return <Icon size={size} strokeWidth={1.8} />;
+    return <Icon size={size} strokeWidth={1.85} />;
   }
 
   return (
@@ -175,12 +416,45 @@ export function SiteGraphic({
   );
 }
 
-export function siteBrandBadgeStyle(color: string) {
+export function siteBrandBadgeStyle(color: string, isDark = false) {
+  const ink = adaptiveBadgeColor(color, isDark);
+  const rgb = parseHexRGB(ink);
+  if (rgb) {
+    const [r, g, b] = rgb;
+    return {
+      color: ink,
+      backgroundColor: isDark
+        ? `rgba(${r}, ${g}, ${b}, 0.15)`
+        : `rgba(${r}, ${g}, ${b}, 0.1)`,
+      border: isDark
+        ? `1px solid rgba(${r}, ${g}, ${b}, 0.24)`
+        : `1px solid rgba(${r}, ${g}, ${b}, 0.18)`,
+    };
+  }
   return {
-    color,
-    backgroundColor: `${color}1a`,
-    border: `1px solid ${color}2c`,
+    color: ink,
+    backgroundColor: `${ink}1a`,
+    border: `1px solid ${ink}2c`,
   };
+}
+
+export function initialIconVisual(
+  candidates: IconCandidate[],
+): ResolvedIconVisual {
+  const first = candidates[0];
+  if (!first) return { mode: "badge" };
+  if (first.mode === "curated") return { mode: "curated" };
+  if (first.mode === "badge-icon") return { mode: "badge" };
+  return { mode: "avatar", avatarTone: "default" };
+}
+
+export function iconVisualClassNames(visual: ResolvedIconVisual): string {
+  if (visual.mode === "curated") return "site-icon-curated";
+  if (visual.mode === "avatar") {
+    const tone = visual.avatarTone || "default";
+    return `site-icon-avatar avatar-tone-${tone}`;
+  }
+  return "site-icon-badge";
 }
 
 export function SiteMark({
@@ -190,27 +464,40 @@ export function SiteMark({
   site: GraphicSite;
   onImageState?: (loaded: boolean) => void;
 }) {
-  const candidates = iconImageCandidates(site);
-  const candidatesKey = candidates.join("|");
-  const [imageActive, setImageActive] = useState(candidates.length > 0);
+  const isDark = useIsDarkMode();
+  const candidates = useMemo(
+    () => iconImageCandidates(site, isDark),
+    [site.iconType, site.iconValue, site.icon, site.url, site.color, isDark],
+  );
+  const candidatesKey = candidates.map((c) => `${c.mode}:${c.url}`).join("|");
+  const [visual, setVisual] = useState<ResolvedIconVisual>(() =>
+    initialIconVisual(candidates),
+  );
 
   useEffect(() => {
-    setImageActive(candidates.length > 0);
+    setVisual(initialIconVisual(candidates));
   }, [candidatesKey]);
 
-  const usesTray = imageActive && site.iconType !== "iconify";
+  const handleVisual = useCallback(
+    (next: ResolvedIconVisual) => {
+      setVisual(next);
+      onImageState?.(next.mode !== "badge");
+    },
+    [onImageState],
+  );
+
+  const isBadge = visual.mode === "badge";
 
   return (
     <span
-      className={"admin-site-mark " + (usesTray ? "has-image" : "")}
-      style={usesTray ? undefined : siteBrandBadgeStyle(site.color)}
+      className={"admin-site-mark " + iconVisualClassNames(visual)}
+      style={isBadge ? siteBrandBadgeStyle(site.color, isDark) : undefined}
     >
       <SiteGraphic
         site={site}
-        onImageState={(ok) => {
-          setImageActive(ok);
-          onImageState?.(ok);
-        }}
+        size={17}
+        isDark={isDark}
+        onVisualChange={handleVisual}
       />
     </span>
   );
@@ -762,24 +1049,6 @@ export function BrandLogo({
     </span>
   );
 }
-
-const COLORFUL_ICONIFY_PREFIXES = new Set([
-  "logos",
-  "flat-color-icons",
-  "twemoji",
-  "fluent-emoji",
-  "fluent-emoji-flat",
-  "noto",
-  "vscode-icons",
-  "skill-icons",
-  "catppuccin",
-  "devicon",
-  "circle-flags",
-  "flag",
-  "emojione",
-  "openmoji",
-  "streamline-emojis",
-]);
 
 export function CategoryIcon({
   icon,
