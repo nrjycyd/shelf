@@ -29,6 +29,7 @@ import {
   Globe,
 } from "lucide-react";
 import { api, fetchSiteIcon, json } from "../lib/api";
+import { hasCuratedIconForURL } from "../lib/curatedIcons";
 import type { Site } from "../lib/types";
 import { categoryPath } from "../lib/types";
 import { SiteMark } from "../lib/icons";
@@ -237,7 +238,19 @@ export function SitesPage({
 
   const legacy = legacyCandidates(data);
   const uncachedIcons = useMemo(
-    () => data.sites.filter((s) => (s.iconType || "favicon") === "favicon"),
+    () =>
+      data.sites.filter(
+        (s) =>
+          (s.iconType || "favicon") === "favicon" &&
+          !hasCuratedIconForURL(s.url),
+      ),
+    [data.sites],
+  );
+  const upgradableCuratedIcons = useMemo(
+    () =>
+      data.sites.filter(
+        (s) => s.iconType === "image" && hasCuratedIconForURL(s.url),
+      ),
     [data.sites],
   );
   const publishedCount = useMemo(
@@ -245,6 +258,51 @@ export function SitesPage({
     [data.sites],
   );
   const draftCount = data.sites.length - publishedCount;
+
+  const batchUpgradeCuratedIcons = async () => {
+    const queue = [...upgradableCuratedIcons];
+    if (!queue.length) return;
+    setBusy(true);
+    let done = 0;
+    let upgraded = 0;
+    let failed = 0;
+    setCachingProgress(`切换 0/${queue.length}…`);
+    try {
+      const worker = async () => {
+        while (queue.length) {
+          const site = queue.shift();
+          if (!site) break;
+          try {
+            await api(
+              "/admin/sites/" + site.id,
+              json("PUT", {
+                ...site,
+                iconType: "favicon",
+                iconValue: "",
+                icon: "",
+              }),
+            );
+            upgraded++;
+          } catch {
+            failed++;
+          } finally {
+            done++;
+            setCachingProgress(`切换 ${done}/${upgradableCuratedIcons.length}…`);
+          }
+        }
+      };
+      await Promise.all(Array.from({ length: 4 }, worker));
+      await mutate(
+        async () => {},
+        failed > 0
+          ? `已切换 ${upgraded} 个站点为高清策展图标，${failed} 个失败`
+          : `已成功将 ${upgraded} 个站点切换为高清策展图标`,
+      );
+    } finally {
+      setCachingProgress("");
+      setBusy(false);
+    }
+  };
 
   const batchCacheIcons = async () => {
     const queue = [...uncachedIcons];
@@ -602,6 +660,26 @@ export function SitesPage({
         </div>
 
         <div className="admin-ws-actions">
+          {upgradableCuratedIcons.length > 0 && !order && (
+            <button
+              type="button"
+              className="admin-button secondary"
+              disabled={busy || !!cachingProgress}
+              onClick={() =>
+                confirm({
+                  title: `将 ${upgradableCuratedIcons.length} 个站点切换为高清策展图标？`,
+                  description:
+                    "这些站点目前使用旧的本地图片或外链图片，且已收录于高清策展矢量库；切换后将呈无框高清图标并自动适配浅/暗色模式。",
+                  label: "立即切换",
+                  action: batchUpgradeCuratedIcons,
+                })
+              }
+            >
+              <Sparkles size={14} />
+              {cachingProgress ||
+                `升级策展图标 (${upgradableCuratedIcons.length})`}
+            </button>
+          )}
           {uncachedIcons.length > 0 && !order && (
             <button
               type="button"
@@ -609,15 +687,15 @@ export function SitesPage({
               disabled={busy || !!cachingProgress}
               onClick={() =>
                 confirm({
-                  title: `批量缓存 ${uncachedIcons.length} 个网站高清图标？`,
+                  title: `批量缓存 ${uncachedIcons.length} 个未命中策展库的网站图标？`,
                   description:
-                    "服务端将安全抓取各站点的高清图标并存入本地 SQLite，抓取失败的站点会自动保留浏览器回退方案。",
+                    "已命中高清策展库的站点将自动跳过；服务端仅抓取其余小众站点的高清图标存入本地 SQLite，失败时保留浏览器回退。",
                   label: "开始抓取",
                   action: batchCacheIcons,
                 })
               }
             >
-              <Sparkles size={14} />
+              <Download size={14} />
               {cachingProgress || `批量缓存图标 (${uncachedIcons.length})`}
             </button>
           )}

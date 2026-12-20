@@ -62,6 +62,8 @@ export type AvatarImageTone =
   | "default"
   | "opaque"
   | "opaque-light"
+  | "self-rounded"
+  | "self-rounded-light"
   | "transparent"
   | "transparent-dark"
   | "transparent-dark-mono";
@@ -212,39 +214,48 @@ function probeSameOriginImageTone(
       }
     }
 
+    let opaquePixels = 0;
+    let visiblePixels = 0;
+    let lumSum = 0;
+    let satSum = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      const a = data[i + 3];
+      if (a > 200) opaquePixels++;
+      if (a < 80) continue;
+      const r = data[i];
+      const g = data[i + 1];
+      const b = data[i + 2];
+      const max = Math.max(r, g, b);
+      const min = Math.min(r, g, b);
+      visiblePixels++;
+      lumSum += relativeLuminance(r, g, b);
+      satSum += max === 0 ? 0 : (max - min) / max;
+    }
+
+    const totalPixels = size * size;
+    const opaqueRatio = opaquePixels / totalPixels;
+
     let tone: AvatarImageTone;
     if (opaqueCorners >= 6) {
       const avgCornerLum = cornerLumSum / opaqueCorners;
       tone = avgCornerLum > 0.85 ? "opaque-light" : "opaque";
-    } else {
-      let visiblePixels = 0;
-      let lumSum = 0;
-      let satSum = 0;
-      for (let i = 0; i < data.length; i += 4) {
-        const a = data[i + 3];
-        if (a < 80) continue;
-        const r = data[i];
-        const g = data[i + 1];
-        const b = data[i + 2];
-        const max = Math.max(r, g, b);
-        const min = Math.min(r, g, b);
-        visiblePixels++;
-        lumSum += relativeLuminance(r, g, b);
-        satSum += max === 0 ? 0 : (max - min) / max;
-      }
-      if (visiblePixels > 0) {
-        const avgLum = lumSum / visiblePixels;
-        const avgSat = satSum / visiblePixels;
-        if (avgLum < 0.24 && avgSat < 0.22) {
-          tone = "transparent-dark-mono";
-        } else if (avgLum < 0.34) {
-          tone = "transparent-dark";
-        } else {
-          tone = "transparent";
-        }
+    } else if (opaqueRatio >= 0.68) {
+      // Pre-rounded / circular solid app icon (e.g. TikTok/Baidu PNG with transparent corners):
+      // render cleanly without wrapping inside an extra white ring.
+      const avgLum = visiblePixels > 0 ? lumSum / visiblePixels : 0.5;
+      tone = avgLum > 0.82 ? "self-rounded-light" : "self-rounded";
+    } else if (visiblePixels > 0) {
+      const avgLum = lumSum / visiblePixels;
+      const avgSat = satSum / visiblePixels;
+      if (avgLum < 0.24 && avgSat < 0.22) {
+        tone = "transparent-dark-mono";
+      } else if (avgLum < 0.34) {
+        tone = "transparent-dark";
       } else {
         tone = "transparent";
       }
+    } else {
+      tone = "transparent";
     }
     imageToneCache.set(src, tone);
     return tone;

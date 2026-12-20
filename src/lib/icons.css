@@ -76,6 +76,30 @@
   border-radius: 999px;
 }
 
+/* Pre-rounded solid app icons (transparent corners + high opaque body, e.g. TikTok/Baidu PNG): frameless */
+.site-icon-avatar.avatar-tone-self-rounded,
+.site-icon-avatar.avatar-tone-self-rounded-light {
+  background: transparent !important;
+  border-radius: 0 !important;
+  overflow: visible !important;
+  padding: 1px;
+}
+
+.site-icon-avatar.avatar-tone-self-rounded::after,
+.site-icon-avatar.avatar-tone-self-rounded-light::after {
+  display: none;
+}
+
+.site-icon-avatar.avatar-tone-self-rounded .shelf-site-image,
+.site-icon-avatar.avatar-tone-self-rounded-light .shelf-site-image {
+  object-fit: contain;
+  border-radius: 7px;
+}
+
+:root.dark .site-icon-avatar.avatar-tone-self-rounded-light .shelf-site-image {
+  filter: brightness(0.91) contrast(1.02);
+}
+
 .site-icon-avatar.avatar-tone-transparent,
 .site-icon-avatar.avatar-tone-transparent-dark,
 .site-icon-avatar.avatar-tone-transparent-dark-mono {
