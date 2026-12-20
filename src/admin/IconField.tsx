@@ -153,7 +153,7 @@ export function IconField({
             <div className="admin-field-foot-meta">
               <span className="admin-field-hint">
                 {canFetch
-                  ? "默认自动从网址提取，点击可缓存到本地数据库"
+                  ? "优先匹配高清图标库（自动适配暗色），未命中时回退圆形网站图标；也可点击缓存到本地"
                   : "请先在上方填写完整的 http(s) 网址"}
               </span>
             </div>

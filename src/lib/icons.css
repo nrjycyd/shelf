@@ -3,8 +3,10 @@
   width: 100%;
   height: 100%;
   max-width: 100%;
+  max-height: 100%;
+  min-width: 0;
+  min-height: 0;
   object-fit: contain;
-  border-radius: 7.5px;
   opacity: 0;
   transition: opacity 0.18s ease-out;
 }
@@ -13,50 +15,122 @@
   opacity: 1;
 }
 
-.site-icon-tray,
-.admin-site-mark.has-image {
-  background: var(--icon-tray) !important;
-  border: 1px solid var(--icon-tray-border) !important;
-  padding: 2.5px;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+/* ==================== STYLE 1: FRAMELESS CURATED VECTOR (Homepage / Glance) ==================== */
+.site-icon-curated {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+  overflow: visible !important;
+  padding: 2px;
 }
 
-.site-icon-tray.small {
-  padding: 1.5px;
+.site-icon-curated.small {
+  padding: 1px;
+  border-radius: 0 !important;
 }
 
-.site-icon-tray.small .shelf-site-image {
-  border-radius: 4.5px;
+.site-icon-curated .shelf-site-image {
+  object-fit: contain;
+  border-radius: 0;
 }
 
-/* Dark mode: dark glass surface + hairline inset specular rim, matching light-mode icon scale */
-:root.dark .site-icon-tray,
-:root.dark .admin-site-mark.has-image {
+/* ==================== ROUTE 3A: CIRCULAR AVATAR FALLBACK (WebStack / OneNav) ==================== */
+.site-icon-avatar {
   position: relative;
-  border-color: transparent !important;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.32);
+  border-radius: 999px !important;
+  background: var(--icon-avatar-bg);
+  border: 0 !important;
+  padding: 4px;
+  box-shadow: none;
 }
 
-:root.dark .site-icon-tray.small {
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.26);
+.site-icon-avatar.small {
+  padding: 2.5px;
 }
 
-:root.dark .site-icon-tray::after,
-:root.dark .admin-site-mark.has-image::after {
+.site-icon-avatar::after {
   content: "";
   position: absolute;
   inset: 0;
   border-radius: inherit;
   pointer-events: none;
-  box-shadow: inset 0 0 0 1px var(--icon-tray-border),
-    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 0 0 1px var(--icon-avatar-edge);
 }
 
-:root.dark .site-icon-tray .shelf-site-image,
-:root.dark .admin-site-mark.has-image .shelf-site-image {
-  filter: brightness(0.94) drop-shadow(0 0 0.7px rgba(255, 255, 255, 0.28));
+.site-icon-avatar .shelf-site-image {
+  object-fit: contain;
+  border-radius: 3px;
 }
 
+/* Same-origin pixel-probed refinements */
+.site-icon-avatar.avatar-tone-opaque,
+.site-icon-avatar.avatar-tone-opaque-light {
+  background: transparent;
+  padding: 0;
+}
+
+.site-icon-avatar.avatar-tone-opaque .shelf-site-image,
+.site-icon-avatar.avatar-tone-opaque-light .shelf-site-image {
+  object-fit: cover;
+  border-radius: 999px;
+}
+
+.site-icon-avatar.avatar-tone-transparent,
+.site-icon-avatar.avatar-tone-transparent-dark,
+.site-icon-avatar.avatar-tone-transparent-dark-mono {
+  padding: 5px;
+  background: var(--icon-avatar-trans-bg);
+}
+
+.site-icon-avatar.small.avatar-tone-transparent,
+.site-icon-avatar.small.avatar-tone-transparent-dark,
+.site-icon-avatar.small.avatar-tone-transparent-dark-mono {
+  padding: 3px;
+}
+
+.site-icon-avatar.avatar-tone-transparent .shelf-site-image,
+.site-icon-avatar.avatar-tone-transparent-dark .shelf-site-image,
+.site-icon-avatar.avatar-tone-transparent-dark-mono .shelf-site-image {
+  object-fit: contain;
+  border-radius: 0;
+}
+
+:root.dark .site-icon-avatar.avatar-tone-default .shelf-site-image {
+  filter: brightness(0.95);
+}
+
+:root.dark .site-icon-avatar.avatar-tone-opaque-light .shelf-site-image {
+  filter: brightness(0.91) contrast(1.02);
+}
+
+:root.dark .site-icon-avatar.avatar-tone-transparent-dark-mono .shelf-site-image {
+  filter: invert(1) brightness(0.92);
+}
+
+:root.dark .site-icon-avatar.avatar-tone-transparent-dark .shelf-site-image {
+  filter: brightness(1.38) saturate(1.16);
+}
+
+/* ==================== CIRCULAR BADGE (Builtin / Text / Monochrome Iconify / Fallback) ==================== */
+.site-icon-badge {
+  border-radius: 999px !important;
+}
+
+.site-icon-badge:has(> .shelf-site-image) {
+  padding: 7px;
+}
+
+.site-icon-badge.small:has(> .shelf-site-image) {
+  padding: 4px;
+}
+
+.site-icon-badge .shelf-site-image {
+  object-fit: contain;
+  border-radius: 0;
+}
+
+/* ==================== BRAND LOGO & CATEGORY ICONS ==================== */
 .has-custom-logo {
   background: transparent !important;
   border: 0 !important;

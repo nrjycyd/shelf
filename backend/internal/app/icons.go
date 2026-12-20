@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/binary"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	_ "golang.org/x/image/webp"
@@ -27,9 +28,10 @@ import (
 )
 
 const (
-	maxIconBytes     = 2 << 20
-	maxIconHTMLBytes = 512 << 10
-	maxICOBytes      = 512 << 10
+	maxIconBytes         = 2 << 20
+	maxIconHTMLBytes     = 512 << 10
+	maxIconManifestBytes = 128 << 10
+	maxICOBytes          = 512 << 10
 )
 
 var (
@@ -342,6 +344,104 @@ func parseIconLinks(base *url.URL, html string) []iconCandidate {
 	return out
 }
 
+func parseManifestLink(base *url.URL, html string) string {
+	for _, tag := range linkTagPattern.FindAllString(html, 64) {
+		attrs := map[string]string{}
+		for _, m := range attrPattern.FindAllStringSubmatch(tag, -1) {
+			val := m[2]
+			if val == "" {
+				val = m[3]
+			}
+			if val == "" {
+				val = m[4]
+			}
+			attrs[strings.ToLower(m[1])] = strings.TrimSpace(val)
+		}
+		href := attrs["href"]
+		if href == "" {
+			continue
+		}
+		isManifest := false
+		for _, tok := range strings.Fields(strings.ToLower(attrs["rel"])) {
+			if tok == "manifest" {
+				isManifest = true
+				break
+			}
+		}
+		if !isManifest {
+			continue
+		}
+		ref, e := url.Parse(href)
+		if e != nil {
+			continue
+		}
+		resolved := base.ResolveReference(ref)
+		if (resolved.Scheme == "http" || resolved.Scheme == "https") && resolved.Hostname() != "" && resolved.User == nil {
+			return resolved.String()
+		}
+	}
+	return ""
+}
+
+func parseManifestIcons(base *url.URL, body []byte) []iconCandidate {
+	var manifest struct {
+		Icons []struct {
+			Src     string `json:"src"`
+			Sizes   string `json:"sizes"`
+			Type    string `json:"type"`
+			Purpose string `json:"purpose"`
+		} `json:"icons"`
+	}
+	if e := json.Unmarshal(body, &manifest); e != nil {
+		return nil
+	}
+	var out []iconCandidate
+	for _, ic := range manifest.Icons {
+		if strings.TrimSpace(ic.Src) == "" {
+			continue
+		}
+		ref, e := url.Parse(strings.TrimSpace(ic.Src))
+		if e != nil {
+			continue
+		}
+		resolved := base.ResolveReference(ref)
+		if (resolved.Scheme != "http" && resolved.Scheme != "https") || resolved.Hostname() == "" || resolved.User != nil {
+			continue
+		}
+		lowerPath := strings.ToLower(resolved.Path)
+		lowerType := strings.ToLower(ic.Type)
+		if strings.HasSuffix(lowerPath, ".svg") || strings.Contains(lowerType, "svg") {
+			continue
+		}
+		score := 150
+		if strings.Contains(strings.ToLower(ic.Purpose), "maskable") {
+			score += 25
+		}
+		if strings.HasSuffix(lowerPath, ".png") || strings.Contains(lowerType, "png") {
+			score += 40
+		} else if strings.HasSuffix(lowerPath, ".webp") || strings.Contains(lowerType, "webp") {
+			score += 35
+		}
+		for _, sizeTok := range strings.Fields(strings.ToLower(ic.Sizes)) {
+			parts := strings.Split(sizeTok, "x")
+			if len(parts) == 2 {
+				if n, err := strconv.Atoi(parts[0]); err == nil && n > 0 {
+					if n >= 180 && n <= 512 {
+						score += 95
+					} else if n >= 96 {
+						score += 70
+					} else if n >= 64 {
+						score += 45
+					}
+				}
+			}
+		}
+		out = append(out, iconCandidate{url: resolved.String(), score: score})
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].score > out[j].score })
+	return out
+}
+
 func (a *Server) fetchRemote(ctx context.Context, client *http.Client, target string, maxBytes int64) (*url.URL, []byte, error) {
 	req, e := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if e != nil {
@@ -408,8 +508,20 @@ func (a *Server) fetchIconFromURL(w http.ResponseWriter, r *http.Request) {
 		if finalURL != nil {
 			baseURL = finalURL
 		}
-		for _, c := range parseIconLinks(baseURL, string(htmlBytes)) {
+		htmlStr := string(htmlBytes)
+		for _, c := range parseIconLinks(baseURL, htmlStr) {
 			addCandidate(c.url, c.score)
+		}
+		if manifestURL := parseManifestLink(baseURL, htmlStr); manifestURL != "" {
+			if mFinal, mBytes, mErr := a.fetchRemote(ctx, client, manifestURL, maxIconManifestBytes); mErr == nil {
+				mBase := baseURL
+				if mFinal != nil {
+					mBase = mFinal
+				}
+				for _, c := range parseManifestIcons(mBase, mBytes) {
+					addCandidate(c.url, c.score)
+				}
+			}
 		}
 	}
 
@@ -420,6 +532,7 @@ func (a *Server) fetchIconFromURL(w http.ResponseWriter, r *http.Request) {
 		origRoot := &url.URL{Scheme: parsed.Scheme, Host: parsed.Host}
 		addCandidate(origRoot.ResolveReference(&url.URL{Path: "/favicon.ico"}).String(), 5)
 	}
+	sort.SliceStable(candidates, func(i, j int) bool { return candidates[i].score > candidates[j].score })
 
 	tried := 0
 	for _, c := range candidates {

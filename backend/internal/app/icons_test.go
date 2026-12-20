@@ -221,6 +221,15 @@ func TestFetchIconFromURLAndSSRF(t *testing.T) {
 		case "/svg-only":
 			w.Header().Set("Content-Type", "text/html")
 			_, _ = w.Write([]byte(`<html><head><link rel="icon" href="/only.svg"></head></html>`))
+		case "/manifest-page":
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = w.Write([]byte(`<html><head><link rel="manifest" href="/site.webmanifest"></head></html>`))
+		case "/site.webmanifest":
+			w.Header().Set("Content-Type", "application/manifest+json")
+			_, _ = w.Write([]byte(`{"icons":[{"src":"/icon-192.png","sizes":"192x192","type":"image/png"}]}`))
+		case "/icon-192.png":
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write(png64)
 		case "/only.svg":
 			w.Header().Set("Content-Type", "image/svg+xml")
 			_, _ = w.Write([]byte(`<svg xmlns="http://www.w3.org/2000/svg"></svg>`))
@@ -271,6 +280,22 @@ func TestFetchIconFromURLAndSSRF(t *testing.T) {
 	wICO := request(t, h, "POST", "/api/v1/admin/icons/fetch", map[string]string{"url": remote.URL + "/ico-only"}, cookie, who.CSRF, "")
 	if wICO.Code != 200 {
 		t.Fatalf("fetch favicon.ico fallback: %d %s", wICO.Code, wICO.Body.String())
+	}
+
+	wManifest := request(t, h, "POST", "/api/v1/admin/icons/fetch", map[string]string{"url": remote.URL + "/manifest-page"}, cookie, who.CSRF, "")
+	if wManifest.Code != 200 {
+		t.Fatalf("fetch manifest icon: %d %s", wManifest.Code, wManifest.Body.String())
+	}
+	var manifestOut struct {
+		URL    string `json:"url"`
+		Width  int    `json:"width"`
+		Source string `json:"source"`
+	}
+	if e := json.Unmarshal(wManifest.Body.Bytes(), &manifestOut); e != nil {
+		t.Fatal(e)
+	}
+	if manifestOut.Width != 64 || !strings.HasSuffix(manifestOut.Source, "/icon-192.png") {
+		t.Fatalf("unexpected manifest icon: %+v", manifestOut)
 	}
 
 	// Verify SSRF IP filter rejects private/loopback/link-local/CGNAT addresses and allows public IPs.

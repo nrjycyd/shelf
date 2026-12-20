@@ -1,11 +1,15 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { LucideIcon } from "lucide-react";
 import { Copy, Star } from "lucide-react";
 import {
   iconImageCandidates,
+  iconVisualClassNames,
+  initialIconVisual,
   siteBrandBadgeStyle,
   SiteGraphic,
 } from "../lib/icons";
+import type { ResolvedIconVisual } from "../lib/icons";
+import { useIsDarkMode } from "../lib/theme";
 
 export type DisplaySite = {
   id: string;
@@ -37,29 +41,36 @@ export function SiteIcon({
   site: DisplaySite;
   small?: boolean;
 }) {
-  const candidates = iconImageCandidates(site);
-  const candidatesKey = candidates.join("|");
-  const [imageActive, setImageActive] = useState(candidates.length > 0);
+  const isDark = useIsDarkMode();
+  const candidates = useMemo(
+    () => iconImageCandidates(site, isDark),
+    [site.iconType, site.iconValue, site.icon, site.url, site.color, isDark],
+  );
+  const candidatesKey = candidates.map((c) => `${c.mode}:${c.url}`).join("|");
+  const [visual, setVisual] = useState<ResolvedIconVisual>(() =>
+    initialIconVisual(candidates),
+  );
 
   useEffect(() => {
-    setImageActive(candidates.length > 0);
+    setVisual(initialIconVisual(candidates));
   }, [candidatesKey]);
 
-  const usesTray = imageActive && site.iconType !== "iconify";
+  const isBadge = visual.mode === "badge";
 
   return (
     <span
       className={
         "site-icon " +
         (small ? "small " : "") +
-        (usesTray ? "site-icon-tray" : "")
+        iconVisualClassNames(visual)
       }
-      style={usesTray ? undefined : siteBrandBadgeStyle(site.color)}
+      style={isBadge ? siteBrandBadgeStyle(site.color, isDark) : undefined}
     >
       <SiteGraphic
         site={site}
-        size={small ? 16 : 19}
-        onImageState={setImageActive}
+        size={small ? 14 : 18}
+        isDark={isDark}
+        onVisualChange={setVisual}
       />
     </span>
   );

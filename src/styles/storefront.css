@@ -1411,13 +1411,14 @@ main {
 }
 
 .site-icon {
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
-  display: grid;
-  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 650;
   overflow: hidden;
   transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
@@ -1431,7 +1432,7 @@ main {
 }
 
 .site-card:hover .site-icon {
-  transform: scale(1.04);
+  transform: scale(1.05);
 }
 
 .site-info {
@@ -1576,18 +1577,28 @@ main {
 }
 
 .list-view .site-icon {
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
-  font-size: 13px;
+  width: 28px;
+  height: 28px;
+  font-size: 12.5px;
 }
 
-.list-view .site-icon.site-icon-tray {
-  padding: 2px;
+.list-view .site-icon.site-icon-badge:has(> .shelf-site-image) {
+  padding: 5.5px;
 }
 
-.list-view .site-icon .shelf-site-image {
-  border-radius: 6px;
+.list-view .site-icon.site-icon-avatar {
+  padding: 3.5px;
+}
+
+.list-view .site-icon.site-icon-avatar.avatar-tone-opaque,
+.list-view .site-icon.site-icon-avatar.avatar-tone-opaque-light {
+  padding: 0;
+}
+
+.list-view .site-icon.site-icon-avatar.avatar-tone-transparent,
+.list-view .site-icon.site-icon-avatar.avatar-tone-transparent-dark,
+.list-view .site-icon.site-icon-avatar.avatar-tone-transparent-dark-mono {
+  padding: 4px;
 }
 
 .list-view .site-info {
@@ -2313,12 +2324,7 @@ footer > span:first-child {
   .site-icon {
     width: 32px;
     height: 32px;
-    border-radius: 8.5px;
     font-size: 13px;
-  }
-
-  .site-icon.site-icon-tray {
-    padding: 2px;
   }
 
   .site-info {

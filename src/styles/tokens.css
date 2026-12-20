@@ -64,6 +64,9 @@
 
   --icon-tray: #ffffff;
   --icon-tray-border: rgba(15, 23, 42, 0.06);
+  --icon-avatar-bg: #ffffff;
+  --icon-avatar-trans-bg: #ffffff;
+  --icon-avatar-edge: rgba(15, 23, 42, 0.08);
   --scrollbar-thumb: rgba(15, 23, 42, 0.16);
   --scrollbar-thumb-hover: rgba(15, 23, 42, 0.28);
 
@@ -143,6 +146,9 @@
     rgba(255, 255, 255, 0.045) 100%
   );
   --icon-tray-border: rgba(255, 255, 255, 0.12);
+  --icon-avatar-bg: #e7ebf2;
+  --icon-avatar-trans-bg: rgba(255, 255, 255, 0.06);
+  --icon-avatar-edge: rgba(255, 255, 255, 0.16);
   --scrollbar-thumb: rgba(255, 255, 255, 0.14);
   --scrollbar-thumb-hover: rgba(255, 255, 255, 0.26);
 
@@ -204,6 +210,9 @@
   --fav-active: #c98a2e;
   --icon-tray: #ffffff;
   --icon-tray-border: rgba(70, 56, 36, 0.07);
+  --icon-avatar-bg: #ffffff;
+  --icon-avatar-trans-bg: #ffffff;
+  --icon-avatar-edge: rgba(70, 56, 36, 0.09);
   --scrollbar-thumb: rgba(70, 56, 36, 0.18);
   --scrollbar-thumb-hover: rgba(70, 56, 36, 0.3);
 
@@ -275,6 +284,9 @@
     rgba(255, 245, 230, 0.045) 100%
   );
   --icon-tray-border: rgba(255, 245, 230, 0.12);
+  --icon-avatar-bg: #ebe5da;
+  --icon-avatar-trans-bg: rgba(255, 245, 230, 0.06);
+  --icon-avatar-edge: rgba(255, 245, 230, 0.16);
   --scrollbar-thumb: rgba(255, 245, 230, 0.15);
   --scrollbar-thumb-hover: rgba(255, 245, 230, 0.27);
 
@@ -335,6 +347,9 @@
   --fav-active: #eab308;
   --icon-tray: #ffffff;
   --icon-tray-border: rgba(0, 0, 0, 0.06);
+  --icon-avatar-bg: #ffffff;
+  --icon-avatar-trans-bg: #ffffff;
+  --icon-avatar-edge: rgba(0, 0, 0, 0.08);
   --scrollbar-thumb: rgba(0, 0, 0, 0.16);
   --scrollbar-thumb-hover: rgba(0, 0, 0, 0.28);
 
@@ -406,6 +421,9 @@
     rgba(255, 255, 255, 0.045) 100%
   );
   --icon-tray-border: rgba(255, 255, 255, 0.12);
+  --icon-avatar-bg: #e8e9ed;
+  --icon-avatar-trans-bg: rgba(255, 255, 255, 0.06);
+  --icon-avatar-edge: rgba(255, 255, 255, 0.16);
   --scrollbar-thumb: rgba(255, 255, 255, 0.14);
   --scrollbar-thumb-hover: rgba(255, 255, 255, 0.26);
 

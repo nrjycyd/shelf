@@ -1019,11 +1019,12 @@
 
 /* Site Cell & SiteMark */
 .admin-site-mark {
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
-  display: grid;
-  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
   font-size: 13px;
   font-weight: 650;
@@ -1040,16 +1041,26 @@
 .admin-site-cell .admin-site-mark {
   width: 28px;
   height: 28px;
-  border-radius: 8px;
   font-size: 11px;
 }
 
-.admin-site-cell .admin-site-mark.has-image {
-  padding: 2px;
+.admin-site-cell .admin-site-mark.site-icon-badge:has(> .shelf-site-image) {
+  padding: 5.5px;
 }
 
-.admin-site-cell .admin-site-mark .shelf-site-image {
-  border-radius: 6px;
+.admin-site-cell .admin-site-mark.site-icon-avatar {
+  padding: 3.5px;
+}
+
+.admin-site-cell .admin-site-mark.site-icon-avatar.avatar-tone-opaque,
+.admin-site-cell .admin-site-mark.site-icon-avatar.avatar-tone-opaque-light {
+  padding: 0;
+}
+
+.admin-site-cell .admin-site-mark.site-icon-avatar.avatar-tone-transparent,
+.admin-site-cell .admin-site-mark.site-icon-avatar.avatar-tone-transparent-dark,
+.admin-site-cell .admin-site-mark.site-icon-avatar.avatar-tone-transparent-dark-mono {
+  padding: 4px;
 }
 
 .admin-site-cell .admin-site-mark svg {
