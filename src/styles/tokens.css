@@ -67,6 +67,13 @@
   --icon-avatar-bg: #ffffff;
   --icon-avatar-trans-bg: #ffffff;
   --icon-avatar-edge: rgba(15, 23, 42, 0.08);
+  --shelf-mark-c1: #22b8f0;
+  --shelf-mark-c2: #4568e8;
+  --shelf-mark-c3: #7c4dff;
+  --shelf-mark-b1: #60a5fa;
+  --shelf-mark-b2: #4f46e5;
+  --shelf-mark-b3: #9333ea;
+  --shelf-mark-glow: rgba(69, 104, 232, 0.24);
   --scrollbar-thumb: rgba(15, 23, 42, 0.16);
   --scrollbar-thumb-hover: rgba(15, 23, 42, 0.28);
 
@@ -149,6 +156,13 @@
   --icon-avatar-bg: #e7ebf2;
   --icon-avatar-trans-bg: rgba(255, 255, 255, 0.06);
   --icon-avatar-edge: rgba(255, 255, 255, 0.16);
+  --shelf-mark-c1: #5ce1ff;
+  --shelf-mark-c2: #6b8cff;
+  --shelf-mark-c3: #a77bff;
+  --shelf-mark-b1: #7cc4ff;
+  --shelf-mark-b2: #6c72ff;
+  --shelf-mark-b3: #c084fc;
+  --shelf-mark-glow: rgba(107, 140, 255, 0.36);
   --scrollbar-thumb: rgba(255, 255, 255, 0.14);
   --scrollbar-thumb-hover: rgba(255, 255, 255, 0.26);
 
@@ -213,6 +227,13 @@
   --icon-avatar-bg: #ffffff;
   --icon-avatar-trans-bg: #ffffff;
   --icon-avatar-edge: rgba(70, 56, 36, 0.09);
+  --shelf-mark-c1: #34b891;
+  --shelf-mark-c2: #226e58;
+  --shelf-mark-c3: #194d42;
+  --shelf-mark-b1: #7cd8b5;
+  --shelf-mark-b2: #2f856b;
+  --shelf-mark-b3: #c4943a;
+  --shelf-mark-glow: rgba(34, 110, 88, 0.22);
   --scrollbar-thumb: rgba(70, 56, 36, 0.18);
   --scrollbar-thumb-hover: rgba(70, 56, 36, 0.3);
 
@@ -287,6 +308,13 @@
   --icon-avatar-bg: #ebe5da;
   --icon-avatar-trans-bg: rgba(255, 245, 230, 0.06);
   --icon-avatar-edge: rgba(255, 245, 230, 0.16);
+  --shelf-mark-c1: #5eead4;
+  --shelf-mark-c2: #3ba884;
+  --shelf-mark-c3: #2c7a62;
+  --shelf-mark-b1: #99f6e4;
+  --shelf-mark-b2: #4aba94;
+  --shelf-mark-b3: #eab85c;
+  --shelf-mark-glow: rgba(74, 186, 148, 0.34);
   --scrollbar-thumb: rgba(255, 245, 230, 0.15);
   --scrollbar-thumb-hover: rgba(255, 245, 230, 0.27);
 
@@ -350,6 +378,13 @@
   --icon-avatar-bg: #ffffff;
   --icon-avatar-trans-bg: #ffffff;
   --icon-avatar-edge: rgba(0, 0, 0, 0.08);
+  --shelf-mark-c1: #ff9559;
+  --shelf-mark-c2: #e84f5c;
+  --shelf-mark-c3: #b83672;
+  --shelf-mark-b1: #ffb074;
+  --shelf-mark-b2: #dc475c;
+  --shelf-mark-b3: #9b3588;
+  --shelf-mark-glow: rgba(232, 79, 92, 0.24);
   --scrollbar-thumb: rgba(0, 0, 0, 0.16);
   --scrollbar-thumb-hover: rgba(0, 0, 0, 0.28);
 
@@ -424,6 +459,13 @@
   --icon-avatar-bg: #e8e9ed;
   --icon-avatar-trans-bg: rgba(255, 255, 255, 0.06);
   --icon-avatar-edge: rgba(255, 255, 255, 0.16);
+  --shelf-mark-c1: #ffb27a;
+  --shelf-mark-c2: #ff6b78;
+  --shelf-mark-c3: #d95ca0;
+  --shelf-mark-b1: #ffc699;
+  --shelf-mark-b2: #f46374;
+  --shelf-mark-b3: #c062b8;
+  --shelf-mark-glow: rgba(255, 107, 120, 0.34);
   --scrollbar-thumb: rgba(255, 255, 255, 0.14);
   --scrollbar-thumb-hover: rgba(255, 255, 255, 0.26);
 
