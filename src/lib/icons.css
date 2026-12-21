@@ -165,14 +165,95 @@
 
 .is-shelf-mark {
   background: transparent !important;
-  box-shadow: 0 6px 16px -5px rgba(10, 26, 82, 0.45) !important;
-  overflow: hidden;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  overflow: visible !important;
   padding: 0;
 }
 
-:root.dark .is-shelf-mark {
-  box-shadow: 0 6px 18px -4px rgba(0, 0, 0, 0.65),
-    0 0 16px -6px rgba(104, 154, 255, 0.32) !important;
+.shelf-logo-svg {
+  display: block;
+  overflow: visible;
+}
+
+.shelf-logo-svg.has-glow {
+  filter: drop-shadow(0 3px 8px var(--shelf-mark-glow, rgba(69, 104, 232, 0.24)));
+}
+
+@keyframes shelfPageTop {
+  0%,
+  100% {
+    transform: translate(0, 0);
+  }
+  50% {
+    transform: translate(0.8px, -1.6px);
+  }
+}
+
+@keyframes shelfPageMid {
+  0%,
+  100% {
+    transform: translate(0, 0);
+  }
+  50% {
+    transform: translate(-0.4px, -0.9px);
+  }
+}
+
+@keyframes shelfPageBot {
+  0%,
+  100% {
+    transform: translate(0, 0);
+  }
+  50% {
+    transform: translate(0.4px, 0.6px);
+  }
+}
+
+.shelf-logo-svg .shelf-page-top,
+.shelf-logo-svg .shelf-page-mid,
+.shelf-logo-svg .shelf-page-bot {
+  transition: transform 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.shelf-logo-svg.is-animated .shelf-page-top {
+  animation: shelfPageTop 4.8s ease-in-out infinite;
+}
+
+.shelf-logo-svg.is-animated .shelf-page-mid {
+  animation: shelfPageMid 4.8s ease-in-out 0.35s infinite;
+}
+
+.shelf-logo-svg.is-animated .shelf-page-bot {
+  animation: shelfPageBot 4.8s ease-in-out 0.7s infinite;
+}
+
+.brand:hover .shelf-logo-svg.is-animated .shelf-page-top,
+.admin-brand:hover .shelf-logo-svg.is-animated .shelf-page-top,
+.admin-login-brand:hover .shelf-logo-svg .shelf-page-top,
+.admin-login-mark:hover .shelf-logo-svg.is-animated .shelf-page-top,
+.admin-logo-preview-box:hover .shelf-logo-svg.is-animated .shelf-page-top {
+  animation-play-state: paused;
+  transform: translate(1.8px, -2.4px);
+}
+
+.brand:hover .shelf-logo-svg.is-animated .shelf-page-mid,
+.admin-brand:hover .shelf-logo-svg.is-animated .shelf-page-mid,
+.admin-login-brand:hover .shelf-logo-svg .shelf-page-mid,
+.admin-login-mark:hover .shelf-logo-svg.is-animated .shelf-page-mid,
+.admin-logo-preview-box:hover .shelf-logo-svg.is-animated .shelf-page-mid {
+  animation-play-state: paused;
+  transform: translate(0.6px, -0.6px);
+}
+
+.brand:hover .shelf-logo-svg.is-animated .shelf-page-bot,
+.admin-brand:hover .shelf-logo-svg.is-animated .shelf-page-bot,
+.admin-login-brand:hover .shelf-logo-svg .shelf-page-bot,
+.admin-login-mark:hover .shelf-logo-svg.is-animated .shelf-page-bot,
+.admin-logo-preview-box:hover .shelf-logo-svg.is-animated .shelf-page-bot {
+  animation-play-state: paused;
+  transform: translate(-1px, 1.3px);
 }
 
 .shelf-brand-logo-img {
@@ -192,8 +273,8 @@
 
 .shelf-brand-inline-svg {
   display: inline-block;
-  border-radius: 4px;
   flex-shrink: 0;
+  overflow: visible;
 }
 
 .shelf-cat-icon-img {
